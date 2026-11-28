@@ -29,10 +29,14 @@ async function googleJson(response) {
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
 
-function fetchGoogle(fetcher, url, options) {
-  return fetcher(url, {
-    ...options, redirect: "error", signal: AbortSignal.timeout(10000),
+async function fetchGoogle(fetcher, url, options) {
+  const response = await fetcher(url, {
+    ...options, redirect: "manual", signal: AbortSignal.timeout(10000),
   });
+  if (response.status === 0 || (response.status >= 300 && response.status < 400)) {
+    throw new Error("unexpected_google_redirect");
+  }
+  return response;
 }
 
 export async function exchangeGoogleCode({ fetcher, code, verifier, redirectUri, clientId, clientSecret }) {

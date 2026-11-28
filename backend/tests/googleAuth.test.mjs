@@ -51,9 +51,13 @@ function setup(t) {
     const { authorization, browserCookie, state } = flow;
     const fetcher = async (url, init) => {
       options.onFetch?.();
-      if (url === "https://www.googleapis.com/oauth2/v3/certs") return Response.json({ keys: [jwk] });
+      assert.equal(init.redirect, "manual");
+      if (url === "https://www.googleapis.com/oauth2/v3/certs") {
+        if (options.keysRedirect) return Response.redirect("https://other.example/keys", 302);
+        return Response.json({ keys: [jwk] });
+      }
       assert.equal(url, "https://oauth2.googleapis.com/token");
-      assert.equal(init.redirect, "error");
+      if (options.tokenRedirect) return Response.redirect("https://other.example/token", 307);
       assert.equal(init.body.get("redirect_uri"), route + "/callback");
       const challenge = await crypto.subtle.digest("SHA-256", encoder.encode(init.body.get("code_verifier")));
       assert.equal(base64url(new Uint8Array(challenge)), authorization.searchParams.get("code_challenge"));
@@ -186,6 +190,8 @@ test("staging classifies callback failures without forwarding provider details o
     [{ tokenError: "invalid_client" }, "token_client"],
     [{ tokenError: "invalid_grant" }, "token_grant"],
     [{ tokenError: "private_provider_value" }, "token_exchange"],
+    [{ tokenRedirect: true }, "token_exchange"],
+    [{ keysRedirect: true }, "identity_keys"],
     [{ claims: { nonce: "invalid" } }, "identity_nonce"],
     [{ forge: true }, "identity_invalid"],
   ]) {
