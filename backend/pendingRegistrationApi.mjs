@@ -98,6 +98,7 @@ export function createPendingRegistrationApi({
   trustedRateSubject,
   completionCatalogs = null,
   googleEnabled = false,
+  googleRequired = false,
   clock = () => Math.floor(Date.now() / 1000)
 }) {
   if (!database ||
@@ -204,6 +205,7 @@ export function createPendingRegistrationApi({
           key,
           catalogs: await completionCatalogs(now),
           googleEnabled,
+          googleRequired,
           now
         });
 

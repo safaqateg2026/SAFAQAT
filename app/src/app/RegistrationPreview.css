@@ -1,9 +1,37 @@
 .safaqat-dialog.safaqat-registration-dialog {
   width: min(620px, calc(100% - 24px));
   max-height: 88vh;
-  max-height: 88dvh;
+  max-height: min(88dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px));
   overflow: auto;
   overscroll-behavior: contain;
+}
+
+.safaqat-dialog.safaqat-registration-dialog h2 {
+  font-size: clamp(1.125rem, 5vw, 1.5rem);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.registration-verified-email-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .35rem;
+}
+
+.registration-google-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .25rem .75rem;
+}
+
+.safaqat-registration .registration-google-actions button[type="submit"] {
+  padding: .2rem .35rem;
+  background: transparent;
+  border: 0;
+  color: #ffdf62;
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 .safaqat-registration {

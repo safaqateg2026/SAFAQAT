@@ -39,6 +39,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const business = role === "merchant" || role === "supplier";
   const courier = role === "courier";
   const consumer = role === "consumer";
+  const googlePending = googleEnabled && !verifiedEmail;
   const [vehicleType, setVehicleType] = useState(initialVehicleType);
   const [businessType, setBusinessType] = useState("");
   const businessTypes = role === "supplier"
@@ -67,6 +68,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
       }}
       onSubmit={async event => {
         event.preventDefault();
+        if (googlePending) return;
 
         if (!registrationEnabled || !consumer) {
           setChecked(true);
@@ -113,21 +115,21 @@ export default function RegistrationPreview({ role, language, initialVehicleType
           setSubmitting(false);
         }
       }}>
+      <fieldset className="registration-section registration-gmail-section">
+        <legend>{googleEnabled ? (language === "ar" ? "توثيق البريد الإلكتروني (مطلوب)" : "Email verification (required)") : copy.gmailVerification}</legend>
+        <GmailVerification language={language} optional={!googleEnabled} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail} />
+      </fieldset>
       <fieldset className="registration-section registration-phone-section">
         <legend>{copy.phoneVerification}</legend>
-        <PhoneVerification language={language} focusMobile={Boolean(verifiedEmail)} />
-      </fieldset>
-      <fieldset className="registration-section registration-gmail-section">
-        <legend>{copy.gmailVerification}</legend>
-        <GmailVerification language={language} optional googleEnabled={googleEnabled} verifiedEmail={verifiedEmail} />
+        <PhoneVerification language={language} locked={googlePending} />
       </fieldset>
 
-      {consumer ? <>
+      {consumer || role === "merchant" ? <>
         <fieldset className="registration-section registration-basic-section">
           <legend>{copy.basics}</legend>
           <label>{copy.name}<input name="fullName" required maxLength={150} /></label>
           <BirthDateFields language={language} />
-          <OptionalImagePicker language={language} label={copy.addImage} name="consumerProfileImage" />
+          {consumer && <OptionalImagePicker language={language} label={copy.addImage} name="consumerProfileImage" />}
         </fieldset>
       </> : <fieldset className="registration-section registration-identity-section">
         <legend>{copy.personalVerification}</legend>
@@ -185,7 +187,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         <p>{copy.policyHint}</p>
       </fieldset>
       <p className="registration-preview-warning" role="note">{copy.preview}</p>
-      <button type="submit" disabled={submitting}>{copy.validate}</button>
+      <button type="submit" disabled={submitting || googlePending}>{copy.validate}</button>
       <p role="status">{submissionStatus || (checked ? copy.previewValidationOnly : "")}</p>
     </form>
   );

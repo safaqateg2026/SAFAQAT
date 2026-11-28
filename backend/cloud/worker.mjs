@@ -86,6 +86,7 @@ export default {
           origin: env.APP_ORIGIN,
           businessPhone: env.WHATSAPP_BUSINESS_PHONE,
           googleEnabled: Boolean(googleAuthConfigured(env)),
+          googleRequired: env.GOOGLE_REGISTRATION_REQUIRED === "true",
           trustedRateSubject: request => {
             const ip = request.headers.get(
               "CF-Connecting-IP"

@@ -11,6 +11,7 @@ const sessionSeconds = 3600;
 const encoder = new TextEncoder();
 const registrationRoles = new Set(["merchant", "supplier", "courier", "consumer"]);
 const validState = /^[a-f0-9]{64}$/;
+const stagingOrigin = "https://safaqat-testing.pages.dev";
 
 function registrationLocation(role) {
   return "/?registration=" + role;
@@ -46,12 +47,18 @@ async function start(request, env, now, redirectUri) {
   if (request.method !== "POST") return response(405, { error: "method_not_allowed" });
   if (request.headers.get("Origin") !== env.APP_ORIGIN) return response(403, { error: "origin_denied" });
   const role = url.searchParams.get("role");
-  if (url.search && (url.searchParams.size !== 1 || !registrationRoles.has(role) ||
+  const mode = url.searchParams.get("mode");
+  const management = env.APP_ORIGIN === stagingOrigin && (mode === "switch" || mode === "restart");
+  if (url.search && (url.searchParams.size !== (management ? 2 : 1) || !registrationRoles.has(role) ||
       env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true")) {
     return response(400, { error: "invalid_request" });
   }
-  if (role && await pendingProof(request, env, now)) {
+  if (!mode && role && await pendingProof(request, env, now)) {
     return response(303, { location: registrationLocation(role) });
+  }
+  if (mode === "restart") {
+    await invalidateGoogleProof(request, env.DB);
+    return response(303, { location: registrationLocation(role), cookies: [googleRegistrationCookie("", 0)] });
   }
 
   const ip = request.headers.get("CF-Connecting-IP");
@@ -68,8 +75,11 @@ async function start(request, env, now, redirectUri) {
   const { token: state, tokenDigest: stateDigest } = await createSessionSecret();
   const nonce = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
-  const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(verifier))));
+  const switchAccount = mode === "switch";
+  const proofToken = switchAccount ? readGoogleRegistrationCookie(request) : null;
+  const invalidate = proofToken ? [await deleteGoogleProof(env.DB, proofToken)] : [];
   await env.DB.batch([
+    ...invalidate,
     env.DB.prepare("DELETE FROM subscriber_google_flow WHERE expires_at <= ?1").bind(now),
     env.DB.prepare(`
       INSERT INTO subscriber_google_flow (browser_digest, state_digest, nonce, verifier, expires_at, registration_role)
@@ -79,18 +89,20 @@ async function start(request, env, now, redirectUri) {
 
   if (role) {
     return response(303, {
-      location: root + "/authorize?state=" + state,
-      cookies: [googleFlowCookie(token, flowSeconds, state)],
+      location: root + "/authorize?state=" + state + (switchAccount ? "&select=1" : ""),
+      cookies: [googleFlowCookie(token, flowSeconds, state), ...(switchAccount ? [googleRegistrationCookie("", 0)] : [])],
     });
   }
+  const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(verifier))));
   return googleRedirect(env, redirectUri, { state, nonce, challenge }, [googleFlowCookie(token, flowSeconds)]);
 }
 
-function googleRedirect(env, redirectUri, { state, nonce, challenge }, cookies = []) {
+function googleRedirect(env, redirectUri, { state, nonce, challenge, selectAccount }, cookies = []) {
   const location = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   location.search = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirectUri, response_type: "code",
     scope: "openid email", state, nonce, code_challenge: challenge, code_challenge_method: "S256",
+    ...(selectAccount && { prompt: "select_account" }),
   }).toString();
   return response(303, { location: location.href, cookies });
 }
@@ -100,7 +112,8 @@ async function authorize(request, env, now, redirectUri) {
   if (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true") return response(404, { error: "not_found" });
   const params = new URL(request.url).searchParams;
   const state = params.get("state");
-  if (params.size !== 1 || !validState.test(state ?? "")) {
+  const selectAccount = env.APP_ORIGIN === stagingOrigin && params.get("select") === "1";
+  if (params.size !== (selectAccount ? 2 : 1) || params.getAll("state").length !== 1 || !validState.test(state ?? "")) {
     return response(400, { error: "invalid_request" });
   }
   const token = readGoogleFlowCookie(request, state);
@@ -117,7 +130,19 @@ async function authorize(request, env, now, redirectUri) {
     return response(303, { location: "/?google=failed&reason=flow_state" });
   }
   const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(flow.verifier))));
-  return googleRedirect(env, redirectUri, { state, nonce: flow.nonce, challenge });
+  return googleRedirect(env, redirectUri, { state, nonce: flow.nonce, challenge, selectAccount });
+}
+
+async function deleteGoogleProof(database, token) {
+  return database.prepare(`
+    DELETE FROM subscriber_google_flow
+    WHERE browser_digest = ?1 AND verifier IS NULL AND verified_subject IS NOT NULL
+  `).bind(await digestSessionToken(token));
+}
+
+async function invalidateGoogleProof(request, database) {
+  const token = readGoogleRegistrationCookie(request);
+  if (token) await database.batch([await deleteGoogleProof(database, token)]);
 }
 
 async function callback(request, env, now, redirectUri, fetcher, clock) {

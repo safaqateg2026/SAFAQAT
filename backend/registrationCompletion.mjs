@@ -1,4 +1,5 @@
 import { readGoogleRegistrationCookie } from "./googleRegistration.mjs";
+import { digestSessionToken } from "./sessions.mjs";
 import { saveVerifiedRegistration } from "./registration.mjs";
 import { readBoundedBody } from "./providers/webhookSecurity.mjs";
 import { readPendingRegistrationCookie } from "./pendingRegistrationCookie.mjs";
@@ -89,7 +90,7 @@ export function validCompletionInput(input) {
 }
 
 export async function completeRegistration({
-  request, database, key, catalogs, now, googleEnabled = false
+  request, database, key, catalogs, now, googleEnabled = false, googleRequired = false
 }) {
   if (!catalogs ||
       !(catalogs.districts instanceof Map) ||
@@ -149,6 +150,19 @@ export async function completeRegistration({
 
   const googleToken = googleEnabled ? readGoogleRegistrationCookie(request) : null;
   try {
+    if (googleRequired) {
+      const proof = googleToken && await database.prepare(`
+        SELECT verified_email FROM subscriber_google_flow AS flow
+        WHERE browser_digest = ?1 AND expires_at > ?2 AND verified_subject IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM subscriber_google_identity WHERE subject = flow.verified_subject
+          )
+      `).bind(await digestSessionToken(googleToken), now).first();
+      if (!proof?.verified_email) {
+        return { status: 422, body: { error: "google_verification_required" } };
+      }
+      input.email = proof.verified_email;
+    }
     const result = await saveVerifiedRegistration(
       database, key, binding, input, catalogs, now, googleToken
     );

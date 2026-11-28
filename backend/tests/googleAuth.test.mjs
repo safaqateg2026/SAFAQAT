@@ -280,7 +280,7 @@ test("role-bound enrollment survives overlapping starts, refresh and navigation 
 test("new Google identity is linked atomically through normal phone-verified registration", async t => {
   const { start, finish, sql, database } = setup(t);
   seedAccount(sql, "active", false);
-  const callback = await finish(await start());
+  const callback = await finish(await start(), { claims: { email: "verified-enrollment@example.test" } });
   assert.equal(cookie(callback, "__Host-safaqat_session"), undefined);
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM subscriber_google_identity").get().n, 0);
   const googleCookie = cookie(callback, "__Host-safaqat_google_registration");
@@ -296,7 +296,7 @@ test("new Google identity is linked atomically through normal phone-verified reg
     activities: new Set(), policyVersions,
   };
   const complete = (proof = googleCookie) => completeRegistration({
-    database, key, catalogs, now: now + 2, googleEnabled: true,
+    database, key, catalogs, now: now + 2, googleEnabled: true, googleRequired: true,
     request: new Request(origin + "/api/registration/complete", {
       method: "POST",
       headers: {
@@ -304,7 +304,7 @@ test("new Google identity is linked atomically through normal phone-verified reg
         Cookie: writePendingRegistrationCookie(pending, now).split(";")[0] + "; " + proof,
       },
       body: JSON.stringify({
-        role: "consumer", phone, fullName: "Test Subscriber", birthDate: "1990-01-01",
+        role: "consumer", phone, email: "forged@example.test", fullName: "Test Subscriber", birthDate: "1990-01-01",
         governorateCode: "test", districtCode: "district", address: "Test", latitude: 30,
         longitude: 31, policyVersions: Object.fromEntries(policyVersions),
       }),
@@ -314,17 +314,62 @@ test("new Google identity is linked atomically through normal phone-verified reg
   assert.equal(await verifyPendingRegistration(database, key, {
     id: pending.id, proof: pending.proof, sender: phone, purpose: "registration",
   }, now + 1), true);
-  assert.equal((await complete("__Host-safaqat_google_registration=" + "a".repeat(64))).status, 409);
+  assert.deepEqual((await complete("")).body, { error: "google_verification_required" });
+  assert.deepEqual((await complete("__Host-safaqat_google_registration=" + "a".repeat(64))).body,
+    { error: "google_verification_required" });
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM subscriber").get().n, 1);
   const results = await Promise.all([complete(), complete()]);
   assert.equal(results.filter(result => result.status === 201).length, 1);
   assert.equal(results.find(result => result.status === 201).body.activated, false);
   const linked = sql.prepare(`
-    SELECT subscriber.id, state, role FROM subscriber_google_identity AS google
+    SELECT subscriber.id, state, role, email FROM subscriber_google_identity AS google
     JOIN subscriber ON subscriber.id = google.subscriber_id WHERE google.subject = ?
   `).get(subject);
   assert.notEqual(linked.id, "existing");
   assert.equal(linked.state, "incomplete");
   assert.equal(linked.role, "consumer");
+  assert.equal(linked.email, "verified-enrollment@example.test");
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM subscriber_google_flow").get().n, 0);
+});
+
+test("switch and restart revoke only the caller’s enrollment and require a same-origin POST", async t => {
+  const { database, env, start, finish, sql } = setup(t);
+  env.GOOGLE_PENDING_ENROLLMENT_ENABLED = "true";
+  seedAccount(sql, "active", true);
+  const signedIn = await finish(await start());
+  const session = cookie(signedIn, "__Host-safaqat_session").split("=")[1];
+  const first = cookie(await finish(await start(), { claims: { sub: "first-pending" } }),
+    "__Host-safaqat_google_registration");
+  const other = cookie(await finish(await start(), { claims: { sub: "other-browser" } }),
+    "__Host-safaqat_google_registration");
+  const call = (path, options) => handleGoogleAuth(new Request(route + path, options), env, { clock: () => now });
+  const status = Cookie => call("/status", { headers: { Cookie } });
+  const action = (mode, Cookie, Origin = origin) => call("/start?mode=" + mode + "&role=merchant", {
+    method: "POST", headers: { Cookie, Origin, "CF-Connecting-IP": "192.0.2.5" },
+  });
+  assert.equal((await call("/start?mode=restart&role=merchant", { headers: { Cookie: first } })).status, 405);
+  assert.equal((await action("restart", first, "https://untrusted.example")).status, 403);
+  assert.equal((await status(first)).status, 200);
+
+  const switched = await action("switch", first);
+  assert.equal((await status(first)).status, 401);
+  const path = switched.headers.get("Location").replace("/api/auth/google", "");
+  const state = new URL(path, origin).searchParams.get("state");
+  const flowCookie = cookie(switched, "__Host-safaqat_google_flow_" + state);
+  const authorize = await call(path, { headers: { Cookie: flowCookie } });
+  const google = new URL(authorize.headers.get("Location"));
+  assert.equal(google.searchParams.get("prompt"), "select_account");
+  const callback = await finish({ authorization: google, browserCookie: flowCookie, state },
+    { claims: { sub: "switched-pending" } });
+  assert.equal(callback.headers.get("Location"), "/?registration=merchant");
+  const changed = cookie(callback, "__Host-safaqat_google_registration");
+  assert.equal((await status(changed)).status, 200);
+
+  const restarted = await action("restart", changed);
+  assert.equal(restarted.headers.get("Location"), "/?registration=merchant");
+  assert.match(restarted.headers.get("Set-Cookie"), /Max-Age=0/);
+  assert.equal((await status(changed)).status, 401);
+  assert.equal((await status(other)).status, 200);
+  assert.equal((await findActiveSession(database, session, now)).subscriberId, "existing");
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber").get().n, 1);
 });

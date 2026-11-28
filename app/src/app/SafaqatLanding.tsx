@@ -289,6 +289,7 @@ export default function SafaqatLanding() {
   useEffect(() => {
     if (dialog && !dialogRef.current?.open) {
       dialogRef.current?.showModal();
+      if (dialogRef.current) dialogRef.current.scrollTop = 0;
     }
   }, [dialog]);
 
@@ -440,9 +441,11 @@ export default function SafaqatLanding() {
           )}
         </div>
       </dialog>
-      {googleEnabled && dialog?.registration && (
+      {googleEnabled && dialog?.registration && <>
         <form id="safaqat-google-sign-in" method="post" action={"/api/auth/google/start?role=" + dialog.registration} hidden />
-      )}
+        <form id="safaqat-google-switch" method="post" action={"/api/auth/google/start?mode=switch&role=" + dialog.registration} hidden />
+        <form id="safaqat-google-restart" method="post" action={"/api/auth/google/start?mode=restart&role=" + dialog.registration} hidden />
+      </>}
     </main>
   );
 }
