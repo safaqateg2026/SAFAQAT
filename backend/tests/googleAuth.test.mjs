@@ -38,6 +38,7 @@ function setup(t) {
     assert.equal(result.status, 303);
     const authorization = new URL(result.headers.get("Location"));
     assert.equal(authorization.origin, "https://accounts.google.com");
+    assert.equal(authorization.searchParams.has("prompt"), false);
     assert.equal(authorization.searchParams.get("code_challenge_method"), "S256");
     assert.equal(authorization.searchParams.get("redirect_uri"), route + "/callback");
     assert.match(result.headers.getSetCookie()[0], /Secure; HttpOnly; SameSite=Lax/);
@@ -252,6 +253,7 @@ test("role-bound enrollment survives overlapping starts, refresh and navigation 
     flow.authorization = new URL(redirect.headers.get("Location"));
     assert.equal(flow.authorization.origin, "https://accounts.google.com");
     assert.equal(flow.authorization.searchParams.get("state"), flow.state);
+    assert.equal(flow.authorization.searchParams.has("prompt"), false);
   }
   const callback = await finish({ ...flows[0], browserCookie: both });
   assert.equal(callback.headers.get("Location"), "/?registration=courier");
@@ -332,7 +334,7 @@ test("new Google identity is linked atomically through normal phone-verified reg
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM subscriber_google_flow").get().n, 0);
 });
 
-test("switch and restart revoke only the caller’s enrollment and require a same-origin POST", async t => {
+test("only the verified staging tester can restart enrollment, while other users can switch accounts", async t => {
   const { database, env, start, finish, sql } = setup(t);
   env.GOOGLE_PENDING_ENROLLMENT_ENABLED = "true";
   seedAccount(sql, "active", true);
@@ -340,7 +342,9 @@ test("switch and restart revoke only the caller’s enrollment and require a sam
   const session = cookie(signedIn, "__Host-safaqat_session").split("=")[1];
   const first = cookie(await finish(await start(), { claims: { sub: "first-pending" } }),
     "__Host-safaqat_google_registration");
-  const other = cookie(await finish(await start(), { claims: { sub: "other-browser" } }),
+  const other = cookie(await finish(await start(), {
+    claims: { sub: "other-browser", email: "other@example.test" },
+  }),
     "__Host-safaqat_google_registration");
   const call = (path, options) => handleGoogleAuth(new Request(route + path, options), env, { clock: () => now });
   const status = Cookie => call("/status", { headers: { Cookie } });
@@ -349,10 +353,29 @@ test("switch and restart revoke only the caller’s enrollment and require a sam
   });
   assert.equal((await call("/start?mode=restart&role=merchant", { headers: { Cookie: first } })).status, 405);
   assert.equal((await action("restart", first, "https://untrusted.example")).status, 403);
-  assert.equal((await status(first)).status, 200);
+  assert.equal((await action("restart", first)).status, 403);
+  assert.equal((await (await status(first)).json()).canRestartEnrollment, undefined);
+  env.GOOGLE_RESTART_TESTER_EMAIL_SHA256 = Buffer.from(
+    await crypto.subtle.digest("SHA-256", encoder.encode("test@example.test")),
+  ).toString("hex");
+  assert.equal((await (await status(first)).json()).canRestartEnrollment, true);
+  assert.equal((await (await status(other)).json()).canRestartEnrollment, undefined);
+  assert.equal((await action("restart", other)).status, 403);
+  assert.equal((await action("restart", "")).status, 403);
+  const production = "https://safaqat-59e.pages.dev";
+  const productionEnv = { ...env, APP_ORIGIN: production };
+  const prod = await handleGoogleAuth(new Request(
+    production + "/api/auth/google/start?mode=restart&role=merchant",
+    { method: "POST", headers: { Origin: production, Cookie: first } },
+  ), productionEnv, { clock: () => now });
+  assert.equal(prod.status, 404);
+  const prodStatus = await handleGoogleAuth(new Request(
+    production + "/api/auth/google/status", { headers: { Cookie: first } },
+  ), productionEnv, { clock: () => now });
+  assert.equal((await prodStatus.json()).canRestartEnrollment, undefined);
 
-  const switched = await action("switch", first);
-  assert.equal((await status(first)).status, 401);
+  const switched = await action("switch", other);
+  assert.equal((await status(other)).status, 401);
   const path = switched.headers.get("Location").replace("/api/auth/google", "");
   const state = new URL(path, origin).searchParams.get("state");
   const flowCookie = cookie(switched, "__Host-safaqat_google_flow_" + state);
@@ -365,11 +388,15 @@ test("switch and restart revoke only the caller’s enrollment and require a sam
   const changed = cookie(callback, "__Host-safaqat_google_registration");
   assert.equal((await status(changed)).status, 200);
 
-  const restarted = await action("restart", changed);
+  const restarted = await action("restart", first);
   assert.equal(restarted.headers.get("Location"), "/?registration=merchant");
   assert.match(restarted.headers.get("Set-Cookie"), /Max-Age=0/);
-  assert.equal((await status(changed)).status, 401);
-  assert.equal((await status(other)).status, 200);
+  assert.equal((await status(first)).status, 401);
+  assert.equal((await status(changed)).status, 200);
+  const expired = await handleGoogleAuth(new Request(route + "/start?mode=restart&role=merchant", {
+    method: "POST", headers: { Origin: origin, Cookie: changed },
+  }), env, { clock: () => now + 1800 });
+  assert.equal(expired.status, 403);
   assert.equal((await findActiveSession(database, session, now)).subscriberId, "existing");
   assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber").get().n, 1);
 });

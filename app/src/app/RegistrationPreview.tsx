@@ -26,8 +26,9 @@ const vehicleTypes = (language: Language) => {
   ];
 };
 
-export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "" }: {
+export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false }: {
   role: RegistrationRole; language: Language; initialVehicleType?: string; googleEnabled?: boolean; verifiedEmail?: string;
+  canRestartEnrollment?: boolean;
 }) {
   const copy = registrationMessages[language];
   const [checked, setChecked] = useState(false);
@@ -117,7 +118,8 @@ export default function RegistrationPreview({ role, language, initialVehicleType
       }}>
       <fieldset className="registration-section registration-gmail-section">
         <legend>{googleEnabled ? (language === "ar" ? "توثيق البريد الإلكتروني (مطلوب)" : "Email verification (required)") : copy.gmailVerification}</legend>
-        <GmailVerification language={language} optional={!googleEnabled} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail} />
+        <GmailVerification language={language} optional={!googleEnabled} googleEnabled={googleEnabled}
+          verifiedEmail={verifiedEmail} canRestartEnrollment={canRestartEnrollment} />
       </fieldset>
       <fieldset className="registration-section registration-phone-section">
         <legend>{copy.phoneVerification}</legend>

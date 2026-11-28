@@ -48,6 +48,9 @@ async function start(request, env, now, redirectUri) {
   if (request.headers.get("Origin") !== env.APP_ORIGIN) return response(403, { error: "origin_denied" });
   const role = url.searchParams.get("role");
   const mode = url.searchParams.get("mode");
+  if (mode === "restart" && env.APP_ORIGIN !== stagingOrigin) {
+    return response(404, { error: "not_found" });
+  }
   const management = env.APP_ORIGIN === stagingOrigin && (mode === "switch" || mode === "restart");
   if (url.search && (url.searchParams.size !== (management ? 2 : 1) || !registrationRoles.has(role) ||
       env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true")) {
@@ -57,7 +60,12 @@ async function start(request, env, now, redirectUri) {
     return response(303, { location: registrationLocation(role) });
   }
   if (mode === "restart") {
-    await invalidateGoogleProof(request, env.DB);
+    const token = readGoogleRegistrationCookie(request);
+    const proof = token && await readGoogleProof(env.DB, token, now);
+    if (!await isRestartTester(env, proof) || !await hasProofSession(request, env.DB, proof, now)) {
+      return response(403, { error: "enrollment_restart_denied" });
+    }
+    await env.DB.batch([await deleteGoogleProof(env.DB, token)]);
     return response(303, { location: registrationLocation(role), cookies: [googleRegistrationCookie("", 0)] });
   }
 
@@ -140,9 +148,19 @@ async function deleteGoogleProof(database, token) {
   `).bind(await digestSessionToken(token));
 }
 
-async function invalidateGoogleProof(request, database) {
-  const token = readGoogleRegistrationCookie(request);
-  if (token) await database.batch([await deleteGoogleProof(database, token)]);
+async function isRestartTester(env, proof) {
+  const allowed = env.GOOGLE_RESTART_TESTER_EMAIL_SHA256;
+  if (env.APP_ORIGIN !== stagingOrigin || !/^[a-f0-9]{64}$/.test(allowed ?? "") || !proof?.verified_email) return false;
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(proof.verified_email.toLowerCase()));
+  const emailHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  return emailHash === allowed;
+}
+
+async function hasProofSession(request, database, proof, now) {
+  if (!proof.subscriber_id) return true;
+  const session = readSessionCookie(request.headers.get("Cookie"));
+  const actor = await findActiveSession(database, session, now);
+  return actor?.subscriberId === proof.subscriber_id;
 }
 
 async function callback(request, env, now, redirectUri, fetcher, clock) {
@@ -273,17 +291,14 @@ async function enrollmentStatus(request, env, now) {
   const proof = await readGoogleProof(env.DB, token, now);
   if (!proof) return missing("status_proof");
 
-  if (proof.subscriber_id) {
-    const session = readSessionCookie(request.headers.get("Cookie"));
-    const actor = await findActiveSession(env.DB, session, now);
-    if (actor?.subscriberId !== proof.subscriber_id) return missing("status_session");
-  }
+  if (!await hasProofSession(request, env.DB, proof, now)) return missing("status_session");
   return response(200, { body: {
     state: proof.subscriber_id ? "signed_in" : "pending_enrollment",
     email: proof.verified_email,
     expiresAt: proof.expires_at,
     expiresIn: proof.expires_at - now,
     ...(proof.registration_role && { role: proof.registration_role }),
+    ...((await isRestartTester(env, proof)) && { canRestartEnrollment: true }),
   } });
 }
 

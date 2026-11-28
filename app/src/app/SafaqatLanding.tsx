@@ -76,6 +76,7 @@ type GoogleStatus = {
   state: "pending_enrollment" | "signed_in";
   email: string;
   role?: RegistrationRole;
+  canRestartEnrollment?: boolean;
   expiresIn: number;
 };
 
@@ -162,6 +163,8 @@ export default function SafaqatLanding() {
   const [language, setLanguage] = useState<Language>("ar");
   const messages = landingMessages[language];
   const googleCopy = googleMessages[language];
+  const canRestartEnrollment = googleEnabled && typeof googleStatus === "object" &&
+    googleStatus.canRestartEnrollment === true;
   const direction = language === "ar" ? "rtl" : "ltr";
   const requestInstall = usePwaInstall(language);
 
@@ -435,6 +438,7 @@ export default function SafaqatLanding() {
           {dialog?.registration && embeddedAndroid && <p>{googleCopy.browser}</p>}
           {dialog?.registration && <RegistrationPreview key={dialog.registration} role={dialog.registration} language={language}
             googleEnabled={googleEnabled}
+            canRestartEnrollment={canRestartEnrollment}
             verifiedEmail={typeof googleStatus === "object" ? googleStatus.email : undefined} />}
           {dialog?.shareUrl && (
             <input className="safaqat-share-link" aria-label={messages.shareLink} dir="ltr" readOnly value={dialog.shareUrl} onFocus={event => event.currentTarget.select()} />
@@ -444,7 +448,9 @@ export default function SafaqatLanding() {
       {googleEnabled && dialog?.registration && <>
         <form id="safaqat-google-sign-in" method="post" action={"/api/auth/google/start?role=" + dialog.registration} hidden />
         <form id="safaqat-google-switch" method="post" action={"/api/auth/google/start?mode=switch&role=" + dialog.registration} hidden />
-        <form id="safaqat-google-restart" method="post" action={"/api/auth/google/start?mode=restart&role=" + dialog.registration} hidden />
+        {canRestartEnrollment && (
+          <form id="safaqat-google-restart" method="post" action={"/api/auth/google/start?mode=restart&role=" + dialog.registration} hidden />
+        )}
       </>}
     </main>
   );

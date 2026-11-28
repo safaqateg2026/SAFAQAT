@@ -214,8 +214,9 @@ export function PhoneVerification({ language, locked = false }: { language: Lang
   </section>;
 }
 
-export function GmailVerification({ language, optional = false, googleEnabled = false, verifiedEmail = "" }: {
+export function GmailVerification({ language, optional = false, googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false }: {
   language: Language; optional?: boolean; googleEnabled?: boolean; verifiedEmail?: string;
+  canRestartEnrollment?: boolean;
 }) {
   const copy = registrationMessages[language];
   const ar = language === "ar";
@@ -231,7 +232,9 @@ export function GmailVerification({ language, optional = false, googleEnabled = 
       <p className="registration-integration-status" role="status">{verifiedLabel}</p>
       <div className="registration-google-actions">
         <button type="submit" form="safaqat-google-switch">{ar ? "تبديل الحساب" : "Switch account"}</button>
-        <button type="submit" form="safaqat-google-restart">{ar ? "بدء التسجيل من جديد" : "Restart enrollment"}</button>
+        {canRestartEnrollment && (
+          <button type="submit" form="safaqat-google-restart">{ar ? "بدء التسجيل من جديد" : "Restart enrollment"}</button>
+        )}
       </div>
     </> : <button type="submit" form="safaqat-google-sign-in" className="registration-google-button">
       <GoogleMark />{ar ? "المتابعة باستخدام Google" : "Continue with Google"}
