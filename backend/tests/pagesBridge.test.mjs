@@ -139,14 +139,14 @@ test("staging Pages routes Google start and callback on the canonical host", asy
     env: stagingEnv,
   });
   assert.equal(callback.status, 303);
-  assert.equal(callback.headers.get("Location"), "/?google=failed");
+  assert.equal(callback.headers.get("Location"), "/?google=failed&reason=access_denied");
 
   const status = await onRequest({
     request: new Request(stagingOrigin + "/api/auth/google/status"),
     env: stagingEnv,
   });
   assert.equal(status.status, 401);
-  assert.deepEqual(await status.json(), { error: "google_verification_required" });
+  assert.deepEqual(await status.json(), { error: "google_verification_required", reason: "status_cookie" });
 
   const disabled = await onRequest({
     request: new Request(callbackUrl),

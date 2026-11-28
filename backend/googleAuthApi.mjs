@@ -1,5 +1,5 @@
 import { reserveAuthAttempt } from "./authRateLimit.mjs";
-import { base64url, exchangeGoogleCode, verifyGoogleIdentity } from "./googleOidc.mjs";
+import { base64url, exchangeGoogleCode, GoogleEndpointError, verifyGoogleIdentity } from "./googleOidc.mjs";
 import { googleFlowCookie, googleRegistrationCookie, readGoogleFlowCookie, readGoogleRegistrationCookie } from "./googleRegistration.mjs";
 import { createSessionSecret, digestSessionToken, findActiveSession, issueVerifiedSession } from "./sessions.mjs";
 import { readSessionCookie, writeSessionCookie } from "./sessionCookie.mjs";
@@ -27,6 +27,12 @@ export function googleAuthConfigured(env) {
   return env.GOOGLE_AUTH_ENABLED === "true" && env.ACCOUNTS_ENABLED === "true" && env.DB &&
     /^[a-zA-Z0-9_-]{1,200}\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID ?? "") &&
     typeof env.GOOGLE_CLIENT_SECRET === "string" && env.GOOGLE_CLIENT_SECRET.length >= 16;
+}
+
+function logGoogleFailure(env, code) {
+  if (env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true") {
+    console.warn("safaqat_google_oauth", code);
+  }
 }
 
 async function start(request, env, now, redirectUri) {
@@ -72,41 +78,75 @@ async function callback(request, env, now, redirectUri, fetcher, clock) {
   const state = query.get("state");
   const code = query.get("code");
   const token = readGoogleFlowCookie(request);
-  if (!token || query.getAll("state").length !== 1 || !/^[a-f0-9]{64}$/.test(state ?? "") ||
+  const clear = googleFlowCookie("", 0);
+  const failed = (reason, cookies = [clear]) => {
+    logGoogleFailure(env, reason);
+    const location = env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true"
+      ? "/?google=failed&reason=" + reason : "/?google=failed";
+    return response(303, { location, cookies });
+  };
+  if (query.getAll("state").length !== 1 || !/^[a-f0-9]{64}$/.test(state ?? "") ||
       query.getAll("code").length > 1 || query.getAll("error").length > 1 ||
       (query.has("error") ? query.has("code") : !/^[!-~]{1,2048}$/.test(code ?? ""))) {
     return response(400, { error: "invalid_google_callback" });
   }
+  if (!token) {
+    if (env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true") return failed("browser_cookie", []);
+    return response(400, { error: "invalid_google_callback" });
+  }
 
   const digest = await digestSessionToken(token);
-  const flow = await env.DB.prepare(`
-    DELETE FROM subscriber_google_flow
-    WHERE browser_digest = ?1 AND state_digest = ?2 AND verifier IS NOT NULL AND expires_at > ?3
-    RETURNING nonce, verifier, expires_at
-  `).bind(digest, await digestSessionToken(state), now).first();
-  if (!flow) return response(400, { error: "invalid_google_callback" });
-
-  const clear = googleFlowCookie("", 0);
-  const failed = () => response(303, { location: "/?google=failed", cookies: [clear] });
-  if (query.has("error")) return failed();
-
-  let verified;
-  let verifiedAt;
+  let flow;
   try {
-    const idToken = await exchangeGoogleCode({
+    flow = await env.DB.prepare(`
+      DELETE FROM subscriber_google_flow
+      WHERE browser_digest = ?1 AND state_digest = ?2 AND verifier IS NOT NULL AND expires_at > ?3
+      RETURNING nonce, verifier, expires_at
+    `).bind(digest, await digestSessionToken(state), now).first();
+  } catch {
+    return failed("flow_storage");
+  }
+  if (!flow) {
+    if (env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true") return failed("flow_state", []);
+    return response(400, { error: "invalid_google_callback" });
+  }
+
+  if (query.has("error")) {
+    const providerError = query.get("error");
+    if (providerError === "disallowed_useragent") return failed("embedded_browser");
+    return failed(providerError === "access_denied" ? "access_denied" : "provider_denied");
+  }
+
+  let idToken;
+  try {
+    idToken = await exchangeGoogleCode({
       fetcher, code, verifier: flow.verifier, redirectUri,
       clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET,
     });
+  } catch (error) {
+    return failed(error instanceof GoogleEndpointError ? error.code : "token_exchange");
+  }
+
+  let verified;
+  try {
     verified = await verifyGoogleIdentity({
       fetcher, token: idToken, clientId: env.GOOGLE_CLIENT_ID, nonce: flow.nonce, now: clock(),
     });
-    verifiedAt = clock();
-    if (verifiedAt >= flow.expires_at) return failed();
-  } catch {
-    return failed();
+  } catch (error) {
+    return failed(error instanceof GoogleEndpointError ? error.code : "identity_invalid");
   }
+  const verifiedAt = clock();
+  if (verifiedAt >= flow.expires_at) return failed("flow_expired");
 
   const { subject, email } = verified;
+  try {
+    return await completeGoogleCallback(env, { subject, email, state, nonce: flow.nonce, verifiedAt, clear, failed });
+  } catch {
+    return failed("enrollment_storage");
+  }
+}
+
+async function completeGoogleCallback(env, { subject, email, state, nonce, verifiedAt, clear, failed }) {
   const identity = await env.DB.prepare(`
     SELECT subscriber_id FROM subscriber_google_identity WHERE subject = ?1
   `).bind(subject).first();
@@ -115,17 +155,17 @@ async function callback(request, env, now, redirectUri, fetcher, clock) {
     const session = await issueVerifiedSession(env.DB, {
       subscriberId: identity.subscriber_id, now: verifiedAt, expiresAt: verifiedAt + sessionSeconds,
     });
-    if (!session) return failed();
+    if (!session) return failed("account_unavailable");
     const cookies = [clear, writeSessionCookie(session, verifiedAt)];
     if (enrollmentEnabled) {
-      cookies.push(await saveGoogleProof(env.DB, { state, nonce: flow.nonce, subject, email, now: verifiedAt }));
+      cookies.push(await saveGoogleProof(env.DB, { state, nonce, subject, email, now: verifiedAt }));
       return response(303, { location: "/?google=signed_in", cookies });
     }
     return response(303, { location: "/", cookies });
   }
 
-  if (!enrollmentEnabled && env.PENDING_REGISTRATION_ENABLED !== "true") return failed();
-  const proof = await saveGoogleProof(env.DB, { state, nonce: flow.nonce, subject, email, now: verifiedAt });
+  if (!enrollmentEnabled && env.PENDING_REGISTRATION_ENABLED !== "true") return failed("enrollment_disabled");
+  const proof = await saveGoogleProof(env.DB, { state, nonce, subject, email, now: verifiedAt });
   return response(303, { location: "/?google=registration_required", cookies: [clear, proof] });
 }
 
@@ -145,8 +185,11 @@ async function enrollmentStatus(request, env, now) {
   if (request.method !== "GET") return response(405, { error: "method_not_allowed" });
   if (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true") return response(404, { error: "not_found" });
   const token = readGoogleRegistrationCookie(request);
-  const missing = () => response(401, { error: "google_verification_required" });
-  if (!token) return missing();
+  const missing = reason => {
+    logGoogleFailure(env, reason);
+    return response(401, { body: { error: "google_verification_required", reason } });
+  };
+  if (!token) return missing("status_cookie");
 
   const proof = await env.DB.prepare(`
     SELECT flow.verified_email, flow.expires_at, identity.subscriber_id
@@ -155,17 +198,18 @@ async function enrollmentStatus(request, env, now) {
     WHERE flow.browser_digest = ?1 AND flow.expires_at > ?2
       AND flow.verified_subject IS NOT NULL AND flow.verified_email IS NOT NULL
   `).bind(await digestSessionToken(token), now).first();
-  if (!proof) return missing();
+  if (!proof) return missing("status_proof");
 
   if (proof.subscriber_id) {
     const session = readSessionCookie(request.headers.get("Cookie"));
     const actor = await findActiveSession(env.DB, session, now);
-    if (actor?.subscriberId !== proof.subscriber_id) return missing();
+    if (actor?.subscriberId !== proof.subscriber_id) return missing("status_session");
   }
   return response(200, { body: {
     state: proof.subscriber_id ? "signed_in" : "pending_enrollment",
     email: proof.verified_email,
     expiresAt: proof.expires_at,
+    expiresIn: proof.expires_at - now,
   } });
 }
 
@@ -180,7 +224,14 @@ export async function handleGoogleAuth(request, env, {
     return response(404, { error: "not_found" });
   }
   if (!googleAuthConfigured(env)) return response(503, { error: "google_auth_disabled" });
-  if (path === root + "/status") return enrollmentStatus(request, env, clock());
+  if (path === root + "/status") {
+    try {
+      return await enrollmentStatus(request, env, clock());
+    } catch {
+      logGoogleFailure(env, "status_storage");
+      return response(503, { body: { error: "service_unavailable", reason: "status_storage" } });
+    }
+  }
   const redirectUri = env.APP_ORIGIN + root + "/callback";
   return path === root + "/start"
     ? start(request, env, clock(), redirectUri)

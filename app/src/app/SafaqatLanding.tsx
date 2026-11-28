@@ -75,14 +75,25 @@ const googleStagingOrigin = "https://safaqat-testing.pages.dev";
 type GoogleStatus = {
   state: "pending_enrollment" | "signed_in";
   email: string;
-  expiresAt: number;
+  expiresIn: number;
 };
+
+const googleFailureCodes = new Set([
+  "access_denied", "account_unavailable", "browser_cookie", "embedded_browser",
+  "enrollment_disabled", "enrollment_storage", "flow_expired", "flow_state", "flow_storage",
+  "identity_invalid", "identity_keys", "identity_nonce", "provider_denied",
+  "status_cookie", "status_proof", "status_session", "status_storage", "status_unavailable",
+  "token_client", "token_exchange", "token_grant", "token_redirect", "token_response",
+]);
+const googleBrowserErrors = new Set(["browser_cookie", "embedded_browser", "status_cookie"]);
 
 const googleMessages = {
   ar: {
     title: "التحقق باستخدام Google",
     loading: "جارٍ التحقق من نتيجة تسجيل الدخول…",
     expired: "تعذر تأكيد تسجيل الدخول. حاول مرة أخرى.",
+    browser: "افتح صفقات في Chrome وابدأ تسجيل الدخول من جديد.",
+    code: "رمز التشخيص",
     pending: "تم التحقق من بريدك الإلكتروني. التسجيل قيد الاستكمال وحسابك غير مفعّل.",
     signedIn: "تم تسجيل الدخول باستخدام Google.",
   },
@@ -90,6 +101,8 @@ const googleMessages = {
     title: "Google verification",
     loading: "Checking your sign-in…",
     expired: "We couldn’t confirm your sign-in. Please try again.",
+    browser: "Open SAFAQAT in Chrome and start Google sign-in again.",
+    code: "Diagnostic code",
     pending: "Your email is verified. Enrollment is pending and your account is inactive.",
     signedIn: "You’re signed in with Google.",
   },
@@ -142,6 +155,8 @@ export default function SafaqatLanding() {
   }) | null>(null);
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus | "loading" | "expired">("loading");
+  const [googleFailure, setGoogleFailure] = useState("");
+  const [embeddedAndroid, setEmbeddedAndroid] = useState(false);
   const [shareFeedback, setShareFeedback] = useState("");
   const sharing = useRef(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -157,10 +172,15 @@ export default function SafaqatLanding() {
     let expiry: ReturnType<typeof setTimeout>;
     const timer = window.setTimeout(async () => {
       setGoogleEnabled(true);
-      const result = new URLSearchParams(window.location.search).get("google");
+      const agent = navigator.userAgent;
+      setEmbeddedAndroid(/Android/i.test(agent) && /; wv\b|FBAN\/|FBAV\/|Instagram/i.test(agent));
+      const params = new URLSearchParams(window.location.search);
+      const result = params.get("google");
       if (result !== "registration_required" && result !== "signed_in" && result !== "failed") return;
       setDialog({ google: true, title: "", description: "" });
       if (result === "failed") {
+        const reason = params.get("reason") ?? "";
+        if (googleFailureCodes.has(reason)) setGoogleFailure(reason);
         setGoogleStatus("expired");
         return;
       }
@@ -169,15 +189,26 @@ export default function SafaqatLanding() {
         const response = await fetch("/api/auth/google/status", {
           cache: "no-store", signal: controller.signal,
         });
-        if (!response.ok) throw new Error("google_status_unavailable");
+        if (!response.ok) {
+          const { reason } = await response.json();
+          if (!controller.signal.aborted) {
+            setGoogleFailure(googleFailureCodes.has(reason) ? reason : "status_unavailable");
+            setGoogleStatus("expired");
+          }
+          return;
+        }
         const status: GoogleStatus = await response.json();
         if (controller.signal.aborted) return;
-        const remaining = status.expiresAt * 1000 - Date.now();
-        if (remaining <= 0) throw new Error("google_status_expired");
+        if (!Number.isInteger(status.expiresIn) || status.expiresIn < 1 || status.expiresIn > 1800) {
+          throw new Error("google_status_expired");
+        }
         setGoogleStatus(status);
-        expiry = setTimeout(() => setGoogleStatus("expired"), remaining);
+        expiry = setTimeout(() => setGoogleStatus("expired"), status.expiresIn * 1000);
       } catch {
-        if (!controller.signal.aborted) setGoogleStatus("expired");
+        if (!controller.signal.aborted) {
+          setGoogleFailure("status_unavailable");
+          setGoogleStatus("expired");
+        }
       }
     }, 0);
     return () => {
@@ -359,6 +390,13 @@ export default function SafaqatLanding() {
                 </>
             ) : dialog?.description}
           </p>
+          {dialog?.google && googleStatus === "expired" && googleFailure && (
+            <p>
+              {googleBrowserErrors.has(googleFailure) && <>{googleCopy.browser}<br /></>}
+              {googleCopy.code} <code dir="ltr">{googleFailure}</code>
+            </p>
+          )}
+          {dialog?.registration && embeddedAndroid && <p>{googleCopy.browser}</p>}
           {dialog?.registration && <RegistrationPreview role={dialog.registration} language={language} googleEnabled={googleEnabled} />}
           {dialog?.shareUrl && (
             <input className="safaqat-share-link" aria-label={messages.shareLink} dir="ltr" readOnly value={dialog.shareUrl} onFocus={event => event.currentTarget.select()} />

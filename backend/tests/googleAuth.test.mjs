@@ -57,6 +57,12 @@ function setup(t) {
       assert.equal(init.body.get("redirect_uri"), route + "/callback");
       const challenge = await crypto.subtle.digest("SHA-256", encoder.encode(init.body.get("code_verifier")));
       assert.equal(base64url(new Uint8Array(challenge)), authorization.searchParams.get("code_challenge"));
+      if (options.tokenError) {
+        return Response.json({
+          error: options.tokenError,
+          error_description: "private upstream detail",
+        }, { status: 400 });
+      }
       const payload = {
         iss: "https://accounts.google.com", aud: clientId, exp: now + 300, iat: now,
         sub: subject, nonce: authorization.searchParams.get("nonce"),
@@ -158,8 +164,36 @@ test("staging pending enrollment exposes the verified email only to the proof ho
   const result = await status(proof);
   assert.match(result.headers.get("Cache-Control"), /no-store/);
   assert.deepEqual(await result.json(), {
-    state: "pending_enrollment", email: "verified@example.test", expiresAt: now + 1800,
+    state: "pending_enrollment", email: "verified@example.test", expiresAt: now + 1800, expiresIn: 1800,
   });
+  assert.equal((await (await status(proof, now + 1799)).json()).expiresIn, 1);
+});
+
+test("staging classifies callback failures without forwarding provider details or weakening state binding", async t => {
+  const { start, finish, env, sql } = setup(t);
+  env.GOOGLE_PENDING_ENROLLMENT_ENABLED = "true";
+  const flow = await start();
+  const missingCookie = await finish({ ...flow, browserCookie: "" }, {
+    onFetch: () => assert.fail("missing browser cookie reached Google"),
+  });
+  assert.equal(missingCookie.headers.get("Location"), "/?google=failed&reason=browser_cookie");
+  const wrongState = await finish({ ...flow, state: "b".repeat(64) }, {
+    onFetch: () => assert.fail("wrong state reached Google"),
+  });
+  assert.equal(wrongState.headers.get("Location"), "/?google=failed&reason=flow_state");
+  assert.equal(wrongState.headers.get("Set-Cookie"), null);
+  for (const [options, reason] of [
+    [{ tokenError: "invalid_client" }, "token_client"],
+    [{ tokenError: "invalid_grant" }, "token_grant"],
+    [{ tokenError: "private_provider_value" }, "token_exchange"],
+    [{ claims: { nonce: "invalid" } }, "identity_nonce"],
+    [{ forge: true }, "identity_invalid"],
+  ]) {
+    const response = await finish(await start(), options);
+    assert.equal(response.headers.get("Location"), "/?google=failed&reason=" + reason);
+    assert.equal(cookie(response, "__Host-safaqat_session"), undefined);
+  }
+  assert.equal(sql.prepare("SELECT count(*) AS count FROM subscriber_google_flow WHERE verified_email IS NOT NULL").get().count, 0);
 });
 
 test("staging shows the linked user's verified Google email only with the active session", async t => {
@@ -176,7 +210,7 @@ test("staging shows the linked user's verified Google email only with the active
   assert.equal((await status(proof)).status, 401);
   assert.equal((await status(session)).status, 401);
   assert.deepEqual(await (await status(proof + "; " + session)).json(), {
-    state: "signed_in", email: "current@example.test", expiresAt: now + 1800,
+    state: "signed_in", email: "current@example.test", expiresAt: now + 1800, expiresIn: 1800,
   });
 });
 

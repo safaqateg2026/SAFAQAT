@@ -1,6 +1,11 @@
 import { readBoundedBody } from "./providers/webhookSecurity.mjs";
 
 const encoder = new TextEncoder();
+const tokenErrorCodes = new Map([
+  ["invalid_client", "token_client"],
+  ["invalid_grant", "token_grant"],
+  ["redirect_uri_mismatch", "token_redirect"],
+]);
 
 export function base64url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
@@ -11,24 +16,39 @@ function decode(segment) {
   return Uint8Array.from(atob(segment.replaceAll("-", "+").replaceAll("_", "/")), c => c.charCodeAt(0));
 }
 
-async function jsonFromGoogle(fetcher, url, options) {
-  const response = await fetcher(url, {
-    ...options, redirect: "error", signal: AbortSignal.timeout(10000),
-  });
-  if (!response.ok) throw new Error("google_unavailable");
+export class GoogleEndpointError extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code;
+  }
+}
+
+async function googleJson(response) {
   const bytes = await readBoundedBody(response, 65536);
   if (!bytes) throw new Error("invalid_google_response");
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
 
+function fetchGoogle(fetcher, url, options) {
+  return fetcher(url, {
+    ...options, redirect: "error", signal: AbortSignal.timeout(10000),
+  });
+}
+
 export async function exchangeGoogleCode({ fetcher, code, verifier, redirectUri, clientId, clientSecret }) {
-  const { id_token: token } = await jsonFromGoogle(fetcher, "https://oauth2.googleapis.com/token", {
+  const response = await fetchGoogle(fetcher, "https://oauth2.googleapis.com/token", {
     method: "POST",
     body: new URLSearchParams({
       code, code_verifier: verifier, redirect_uri: redirectUri,
       client_id: clientId, client_secret: clientSecret, grant_type: "authorization_code",
     }),
   });
+  const body = await googleJson(response);
+  if (!response.ok) {
+    throw new GoogleEndpointError(tokenErrorCodes.get(body?.error) ?? "token_exchange");
+  }
+  const token = body?.id_token;
+  if (typeof token !== "string") throw new GoogleEndpointError("token_response");
   return token;
 }
 
@@ -41,7 +61,15 @@ export async function verifyGoogleIdentity({ fetcher, token, clientId, nonce, no
   if (alg !== "RS256" || typeof kid !== "string" || !kid || kid.length > 128) {
     throw new Error("invalid_token");
   }
-  const { keys } = await jsonFromGoogle(fetcher, "https://www.googleapis.com/oauth2/v3/certs");
+  let keys;
+  try {
+    const response = await fetchGoogle(fetcher, "https://www.googleapis.com/oauth2/v3/certs");
+    if (!response.ok) throw new Error("google_keys_unavailable");
+    ({ keys } = await googleJson(response));
+    if (!Array.isArray(keys)) throw new Error("google_keys_unavailable");
+  } catch {
+    throw new GoogleEndpointError("identity_keys");
+  }
   const jwk = keys.find(key => key.kid === kid && key.kty === "RSA" &&
     key.use === "sig" && key.alg === "RS256");
   if (!jwk) throw new Error("invalid_token");
@@ -52,9 +80,10 @@ export async function verifyGoogleIdentity({ fetcher, token, clientId, nonce, no
     encoder.encode(`${header}.${payload}`))) throw new Error("invalid_token");
 
   const claims = JSON.parse(new TextDecoder().decode(decode(payload)));
+  if (claims.nonce !== nonce) throw new GoogleEndpointError("identity_nonce");
   if (!["https://accounts.google.com", "accounts.google.com"].includes(claims.iss) ||
       claims.aud !== clientId || (claims.azp !== undefined && claims.azp !== clientId) ||
-      claims.nonce !== nonce || !Number.isSafeInteger(claims.exp) || claims.exp <= now ||
+      !Number.isSafeInteger(claims.exp) || claims.exp <= now ||
       !Number.isSafeInteger(claims.iat) || claims.iat > now + 60 || claims.iat < now - 660 ||
       (claims.nbf !== undefined && (!Number.isSafeInteger(claims.nbf) || claims.nbf > now)) ||
       claims.email_verified !== true || typeof claims.email !== "string" ||
