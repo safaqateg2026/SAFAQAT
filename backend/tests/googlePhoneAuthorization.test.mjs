@@ -1,0 +1,195 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { handleGooglePhoneAuthorization } from "../googlePhoneAuthorization.mjs";
+import { digestSessionToken, issueVerifiedSession, findActiveSession } from "../sessions.mjs";
+import { databaseForTest } from "./sqliteAdapter.mjs";
+
+const origin = "https://safaqat-testing.pages.dev";
+const t0 = 2082758400; // UTC midnight
+const phone = "+201012345678";
+const otherPhone = "+201112345678";
+const previous = "+201512345678";
+
+async function setup(t) {
+  const { database, sql } = databaseForTest(t);
+  let now = t0;
+  const env = {
+    DB: database, APP_ORIGIN: origin, GOOGLE_PENDING_ENROLLMENT_ENABLED: "true",
+    ACCOUNTS_ENABLED: "true", GOOGLE_AUTH_ENABLED: "true",
+    GMAIL_CLIENT_ID: "synthetic-client", GMAIL_CLIENT_SECRET: "synthetic-secret",
+    GMAIL_REFRESH_TOKEN: "synthetic-refresh",
+    PHONE_EMAIL_CODE_HMAC_SECRET: "12".repeat(32),
+  };
+  const sent = [];
+  let failDelivery = false;
+  let scope = "https://www.googleapis.com/auth/gmail.send";
+  const fetcher = async (url, options) => {
+    assert.equal(options.redirect, "error");
+    if (url === "https://oauth2.googleapis.com/token") {
+      assert.equal(options.body.get("grant_type"), "refresh_token");
+      assert.equal(options.body.get("scope"), "https://www.googleapis.com/auth/gmail.send");
+      assert.equal(options.body.get("client_id"), env.GMAIL_CLIENT_ID);
+      assert.equal(options.body.get("client_secret"), env.GMAIL_CLIENT_SECRET);
+      assert.equal(options.body.get("refresh_token"), env.GMAIL_REFRESH_TOKEN);
+      return Response.json({ token_type: "Bearer", access_token: "mock-token", scope });
+    }
+    assert.equal(url, "https://gmail.googleapis.com/gmail/v1/users/safaqat.eg2026%40gmail.com/messages/send");
+    assert.equal(options.headers.Authorization, "Bearer mock-token");
+    const { raw } = JSON.parse(options.body);
+    assert.match(raw, /^[a-zA-Z0-9_-]+$/);
+    const [headers, encoded] = Buffer.from(raw, "base64url").toString().split("\r\n\r\n");
+    assert.match(headers, /^From: SAFAQAT <safaqat.eg2026@gmail.com>\r\nTo: <verified@example.test>\r\n/);
+    const message = Buffer.from(encoded, "base64").toString();
+    assert.match(message, /does not verify phone-number ownership/);
+    sent.push(message.match(/: ([0-9]{6})/)[1]);
+    return Response.json({}, { status: failDelivery ? 422 : 200 });
+  };
+  async function proof(browser = "a", subject = "subject", email = "verified@example.test") {
+    const token = browser.repeat(64);
+    sql.prepare(`
+      INSERT INTO subscriber_google_flow
+        (browser_digest, state_digest, nonce, verified_subject, verified_email, expires_at)
+      VALUES (?, ?, 'nonce', ?, ?, ?)
+    `).run(await digestSessionToken(token), token, subject, email, now + 1800);
+    return "__Host-safaqat_google_registration=" + token;
+  }
+  const cookie = await proof();
+  const call = (action, body, { Cookie = cookie, Origin = origin, ...init } = {}) => handleGooglePhoneAuthorization(
+    new Request(origin + "/api/auth/google/phone/" + action, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { Cookie, Origin, "Content-Type": "application/json" },
+      ...(body !== undefined && { body: JSON.stringify(body) }), ...init,
+    }), env, { fetcher, clock: () => now },
+  );
+  return { sql, database, env, sent, call, proof, cookie, advance: seconds => { now += seconds; },
+    setScope: value => { scope = value; }, failDelivery: () => { failDelivery = true; } };
+}
+
+test("delivery fails closed and a verified recipient cannot be supplied by the client", async t => {
+  const { env, call, sent } = await setup(t);
+  assert.equal((await call("status", undefined, { Cookie: "" })).status, 401);
+  assert.equal((await call("start", { phone }, { Origin: "https://other.example" })).status, 403);
+  assert.equal((await call("start", { phone: "+201612345678" })).status, 400);
+  assert.equal((await call("start", { phone, email: "other@example.test" })).status, 400);
+  delete env.GMAIL_REFRESH_TOKEN;
+  const status = await call("status");
+  assert.match(status.headers.get("Cache-Control"), /no-store/);
+  assert.equal((await status.json()).deliveryReady, false);
+  assert.equal((await call("start", { phone })).status, 503);
+  assert.deepEqual(sent, []);
+});
+
+test("cooldown, browser binding, attempt exhaustion, expiration and single-use consumption", async t => {
+  const { sql, call, sent, proof, advance } = await setup(t);
+  const another = await proof("b");
+  const first = await (await call("start", { phone })).json();
+  assert.equal(first.challenge.phone, phone);
+  assert.equal(first.challenge.resendIn, 60);
+  assert.equal(first.challenge.expiresIn, 600);
+  assert.equal(first.challenge.attemptsRemaining, 5);
+  assert.equal("code" in first.challenge, false);
+  assert.equal((await call("start", { phone: otherPhone }, { Cookie: another })).status, 429);
+  assert.equal((await call("confirm", { id: first.challenge.id, code: sent[0] }, { Cookie: another })).status, 422);
+  const wrong = sent[0] === "111111" ? "222222" : "111111";
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    const report = await (await call("confirm", { id: first.challenge.id, code: wrong })).json();
+    assert.equal(report.attemptsRemaining, 5 - attempt);
+  }
+  assert.equal((await call("confirm", { id: first.challenge.id, code: sent[0] })).status, 422);
+  advance(60);
+  const second = await (await call("start", { phone: otherPhone })).json();
+  assert.notEqual(second.challenge.id, first.challenge.id);
+  assert.equal((await call("confirm", { id: first.challenge.id, code: sent[0] })).status, 422);
+  advance(600);
+  assert.equal((await call("confirm", { id: second.challenge.id, code: sent[1] })).status, 422);
+  const third = await (await call("start", { phone: otherPhone })).json();
+  const body = { id: third.challenge.id, code: sent[2] };
+  const responses = await Promise.all([call("confirm", body), call("confirm", body)]);
+  assert.deepEqual(responses.map(response => response.status).sort(), [200, 422]);
+  const restored = await (await call("status")).json();
+  assert.equal(restored.authorizedPhone, otherPhone);
+  assert.equal(restored.challenge, null);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber").get().count, 0);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber_session").get().count, 0);
+});
+
+test("provider failure never makes a challenge usable", async t => {
+  const { call, sent, failDelivery } = await setup(t);
+  failDelivery();
+  assert.equal((await call("start", { phone })).status, 503);
+  const { challenge } = await (await call("status")).json();
+  assert.equal(challenge.sent, false);
+  assert.equal((await call("confirm", { id: challenge.id, code: sent[0] })).status, 422);
+});
+
+test("linked subscriber can change the contact with a matching active session and private history", async t => {
+  const { call, sent, sql, database, cookie, advance } = await setup(t);
+  sql.prepare(`INSERT INTO subscriber
+    (id, role, phone, full_name, birth_date, governorate_code, district_code, address, latitude, longitude, created_at)
+    VALUES ('owner','consumer',?,'Owner','1990-01-01','g','d','address',30,31,1)
+  `).run(previous);
+  for (const policy of ["terms","privacy","commission","sales_purchase","delivery"]) {
+    sql.prepare("INSERT INTO subscriber_policy_acceptance VALUES ('owner',?,'v1',1)").run(policy);
+  }
+  sql.exec("UPDATE subscriber SET state='active', phone_verified_at=1 WHERE id='owner'");
+  sql.exec("INSERT INTO subscriber_google_identity VALUES ('subject','owner',1)");
+  const session = await issueVerifiedSession(database, { subscriberId: "owner", now: t0, expiresAt: t0 + 1800 });
+  const owner = { Cookie: cookie + "; __Host-safaqat_session=" + session.token };
+  assert.equal((await call("status")).status, 401);
+  for (const target of [phone, otherPhone]) {
+    const { challenge } = await (await call("start", { phone: target }, owner)).json();
+    assert.equal((await call("confirm", { id: challenge.id, code: sent.at(-1) })).status, 401);
+    assert.equal((await call("confirm", { id: challenge.id, code: sent.at(-1) }, owner)).status, 200);
+    advance(60);
+  }
+  assert.equal((await (await call("status", undefined, owner)).json()).authorizedPhone, otherPhone);
+  assert.deepEqual(sql.prepare("SELECT previous_phone FROM subscriber_email_phone_history ORDER BY id").all()
+    .map(row => row.previous_phone), [previous, phone]);
+  assert.deepEqual({ ...sql.prepare("SELECT phone, phone_verified_at, state FROM subscriber").get() },
+    { phone: previous, phone_verified_at: 1, state: "active" });
+  assert.equal((await findActiveSession(database, session.token, t0 + 120)).subscriberId, "owner");
+});
+
+test("rejects Gmail grants with broader permissions", async t => {
+  const { call, sent, setScope } = await setup(t);
+  setScope("https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.modify");
+  assert.equal((await call("start", { phone })).status, 503);
+  assert.deepEqual(sent, []);
+});
+
+test("enforces hourly and daily recipient limits across browser flows and resets at UTC midnight", async t => {
+  const { call, sent, proof, advance } = await setup(t);
+  for (let hour = 0; hour < 2; hour++) {
+    const Cookie = await proof(hour ? "c" : "b");
+    for (let i = 0; i < 5; i++) {
+      assert.equal((await call("start", { phone }, { Cookie })).status, 200);
+      advance(60);
+    }
+    const limited = await call("start", { phone }, { Cookie });
+    assert.equal(limited.status, 429);
+    assert.equal((await limited.json()).error, "email_rate_limited");
+    advance(3300);
+  }
+  const Cookie = await proof("d", "another-subject");
+  const limited = await call("start", { phone }, { Cookie });
+  assert.equal(limited.status, 429);
+  assert.deepEqual(await limited.json(), { error: "email_daily_limit", retryAfter: 22 * 3600 });
+  assert.equal(sent.length, 10);
+  advance(22 * 3600);
+  assert.equal((await call("start", { phone }, { Cookie: await proof("e") })).status, 200);
+});
+
+test("enforces the project-wide daily cap across recipients", async t => {
+  const { call, sent, sql, proof } = await setup(t);
+  const key = await crypto.subtle.importKey("raw", new Uint8Array(32).fill(0x12),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const digest = Buffer.from(await crypto.subtle.sign("HMAC", key,
+    new TextEncoder().encode(JSON.stringify(["phone-email-project-day"])))).toString("hex");
+  sql.prepare("INSERT INTO subscriber_auth_rate_limit VALUES ('challenge_issue', ?, ?, 99)").run(digest, t0);
+  assert.equal((await call("start", { phone })).status, 200);
+  const Cookie = await proof("b", "another-subject", "another@example.test");
+  const limited = await call("start", { phone }, { Cookie });
+  assert.equal(limited.status, 429);
+  assert.equal((await limited.json()).error, "email_daily_limit");
+  assert.equal(sent.length, 1);
+});

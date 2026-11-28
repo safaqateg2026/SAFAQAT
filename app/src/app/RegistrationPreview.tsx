@@ -1,6 +1,6 @@
 "use client";
 import businessActivities from "../../../shared/businessActivities.json";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { buildConsumerRegistration } from "../../../shared/consumerRegistrationForm.mjs";
 import { submitRegistration } from "../../../shared/registrationClient.mjs";
 import type { Language } from "./landingMessages";
@@ -14,6 +14,7 @@ import SelectionList from "./SelectionList";
 import OptionalImagePicker from "./OptionalImagePicker";
 import { PhoneVerification, GmailVerification } from "./ContactVerification";
 import ContextHelp from "./ContextHelp";
+import EmailPhoneAuthorization from "./EmailPhoneAuthorization";
 import "./RegistrationPreview.css";
 
 export type RegistrationRole = keyof typeof registrationMessages.ar.title;
@@ -40,7 +41,11 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const business = role === "merchant" || role === "supplier";
   const courier = role === "courier";
   const consumer = role === "consumer";
-  const googlePending = googleEnabled && !verifiedEmail;
+  const [authorization, setAuthorization] = useState<{ email: string | undefined; phone: string } | null>(null);
+  const onPhoneAuthorized = useCallback((phone: string | null) => {
+    setAuthorization(phone ? { email: verifiedEmail, phone } : null);
+  }, [verifiedEmail]);
+  const googlePending = googleEnabled && (!verifiedEmail || authorization?.email !== verifiedEmail);
   const [vehicleType, setVehicleType] = useState(initialVehicleType);
   const [businessType, setBusinessType] = useState("");
   const businessTypes = role === "supplier"
@@ -122,8 +127,12 @@ export default function RegistrationPreview({ role, language, initialVehicleType
           verifiedEmail={verifiedEmail} canRestartEnrollment={canRestartEnrollment} />
       </fieldset>
       <fieldset className="registration-section registration-phone-section">
-        <legend>{copy.phoneVerification}</legend>
-        <PhoneVerification language={language} locked={googlePending} />
+        <legend>{googleEnabled
+          ? (language === "ar" ? "تفويض رقم الهاتف عبر البريد الإلكتروني" : "Email authorization for mobile number")
+          : copy.phoneVerification}</legend>
+        {googleEnabled ? <EmailPhoneAuthorization key={verifiedEmail} language={language} verified={Boolean(verifiedEmail)}
+            onAuthorized={onPhoneAuthorized} />
+          : <PhoneVerification language={language} />}
       </fieldset>
 
       {consumer || role === "merchant" ? <>

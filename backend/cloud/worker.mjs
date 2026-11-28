@@ -5,6 +5,7 @@ import {
 import { handleWhatsAppRoute } from "../providers/whatsappRoute.mjs";
 import { createAccountApi } from "../accountApi.mjs";
 import { createDeliveryApi } from "../deliveryApi.mjs";
+import { handleGooglePhoneAuthorization } from "../googlePhoneAuthorization.mjs";
 import { googleAuthConfigured, handleGoogleAuth } from "../googleAuthApi.mjs";
 
 function json(status, body) {
@@ -39,6 +40,10 @@ export default {
 
       if (url.pathname === "/api/webhooks/whatsapp") {
         return await handleWhatsAppRoute(request, env);
+      }
+
+      if (url.pathname.startsWith("/api/auth/google/phone/")) {
+        return await handleGooglePhoneAuthorization(request, env);
       }
 
       if (url.pathname.startsWith("/api/auth/google/")) {
