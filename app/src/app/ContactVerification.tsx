@@ -212,7 +212,9 @@ export function PhoneVerification({ language }: { language: Language }) {
   </section>;
 }
 
-export function GmailVerification({ language, optional = false }: { language: Language; optional?: boolean }) {
+export function GmailVerification({ language, optional = false, googleEnabled = false }: {
+  language: Language; optional?: boolean; googleEnabled?: boolean;
+}) {
   const copy = registrationMessages[language];
   return <section className="registration-contact-section" aria-label={copy.gmailVerification}>
     {optional && <div style={{
@@ -237,7 +239,13 @@ export function GmailVerification({ language, optional = false }: { language: La
       </small>
     </div>}
     <div className="registration-gmail-row">
-      <button type="button" className="registration-google-button" disabled aria-describedby="gmail-unavailable"><GoogleMark /><span className="plate-visually-hidden">Google</span></button>
+      <button type={googleEnabled ? "submit" : "button"}
+        form={googleEnabled ? "safaqat-google-sign-in" : undefined}
+        className="registration-google-button" disabled={!googleEnabled}
+        aria-describedby={googleEnabled ? undefined : "gmail-unavailable"}>
+        <GoogleMark />
+        <span className="plate-visually-hidden">{language === "ar" ? "المتابعة باستخدام Google" : "Continue with Google"}</span>
+      </button>
       <input name="email" type="email" autoComplete="email" maxLength={254} data-email-optional={optional} dir="ltr" placeholder={copy.email}
         aria-label={optional ? copy.optionalEmail : copy.email} />
       <button type="button" disabled>{copy.verifyEmail}</button>

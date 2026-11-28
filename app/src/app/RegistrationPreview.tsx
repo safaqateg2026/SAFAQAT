@@ -26,7 +26,9 @@ const vehicleTypes = (language: Language) => {
   ];
 };
 
-export default function RegistrationPreview({ role, language, initialVehicleType = "" }: { role: RegistrationRole; language: Language; initialVehicleType?: string }) {
+export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false }: {
+  role: RegistrationRole; language: Language; initialVehicleType?: string; googleEnabled?: boolean;
+}) {
   const copy = registrationMessages[language];
   const [checked, setChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -117,7 +119,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
       </fieldset>
       <fieldset className="registration-section registration-gmail-section">
         <legend>{copy.gmailVerification}</legend>
-        <GmailVerification language={language} optional />
+        <GmailVerification language={language} optional googleEnabled={googleEnabled} />
       </fieldset>
 
       {consumer ? <>

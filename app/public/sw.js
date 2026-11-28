@@ -30,6 +30,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || event.request.method !== "GET") return;
+  if (url.pathname.startsWith("/api/auth/google/")) return;
   if (url.pathname === SPLASH && !url.search) {
     event.respondWith(caches.open(CACHE).then(async (cache) =>
       (await cache.match(SPLASH)) || fetch(event.request)));

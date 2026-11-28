@@ -74,17 +74,19 @@ Account review and optional contact email verification follow their own workflow
 
 The Pages Function passes `context.env` directly to the backend.
 `app/wrangler.staging.toml` supplies the canonical staging origin and
-testing-only D1 and R2 bindings. The isolated test enables Google and
-accounts, with pending registration, WhatsApp, and delivery disabled.
-Use an active, Google-linked staging subscriber for a successful sign-in
-test. An unlinked Google account exercises the rejection path. The approved
-registration interface still displays the Google control as disabled.
+testing-only D1 and R2 bindings. The Google control submits a separate
+navigation form on that origin. Staging enables Google pending enrollment
+while keeping phone registration, WhatsApp, and delivery disabled. A new
+Google user receives a 30-minute browser-bound proof and sees the verified
+email from the no-store status endpoint. Their enrollment stays pending
+and no subscriber or account session is created. An active, linked
+subscriber can sign in with the existing audited session.
 
 The existing `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` bindings are
 managed in Cloudflare. For the approved rollout, use the canonical
 deployment environment of the testing project so the registered callback
-and its secret bindings are available. Migration 0021 is already applied
-to the testing database.
+and its secret bindings are available. Migration 0022 adds the verified
+email field to the existing OAuth flow table.
 
 ## Deployment gates
 

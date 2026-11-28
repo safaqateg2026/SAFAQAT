@@ -134,6 +134,52 @@ test("only an active linked subscriber receives the existing audited session", a
   assert.equal(cookie(await finish(await start()), "__Host-safaqat_session"), undefined);
 });
 
+test("staging pending enrollment exposes the verified email only to the proof holder", async t => {
+  const { start, finish, env, sql } = setup(t);
+  env.PENDING_REGISTRATION_ENABLED = "false";
+  assert.equal((await finish(await start())).headers.get("Location"), "/?google=failed");
+  env.GOOGLE_PENDING_ENROLLMENT_ENABLED = "true";
+  const callback = await finish(await start(), { claims: { email: "verified@example.test" } });
+  assert.equal(callback.headers.get("Location"), "/?google=registration_required");
+  assert.equal(cookie(callback, "__Host-safaqat_session"), undefined);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber").get().count, 0);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber_google_identity").get().count, 0);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber_session").get().count, 0);
+
+  const proof = cookie(callback, "__Host-safaqat_google_registration");
+  const status = (cookies, time = now, options = {}) => handleGoogleAuth(
+    new Request(route + "/status", { headers: { Cookie: cookies, ...options } }),
+    env, { clock: () => time },
+  );
+  assert.equal((await status("")).status, 401);
+  assert.equal((await status("__Host-safaqat_google_registration=" + "a".repeat(64))).status, 401);
+  assert.equal((await status(proof, now + 1800)).status, 401);
+  assert.equal((await status(proof, now, { Origin: "https://other.example" })).status, 403);
+  const result = await status(proof);
+  assert.match(result.headers.get("Cache-Control"), /no-store/);
+  assert.deepEqual(await result.json(), {
+    state: "pending_enrollment", email: "verified@example.test", expiresAt: now + 1800,
+  });
+});
+
+test("staging shows the linked user's verified Google email only with the active session", async t => {
+  const { start, finish, env, sql } = setup(t);
+  env.GOOGLE_PENDING_ENROLLMENT_ENABLED = "true";
+  seedAccount(sql, "active", true);
+  const callback = await finish(await start(), { claims: { email: "current@example.test" } });
+  assert.equal(callback.headers.get("Location"), "/?google=signed_in");
+  const proof = cookie(callback, "__Host-safaqat_google_registration");
+  const session = cookie(callback, "__Host-safaqat_session");
+  const status = value => handleGoogleAuth(new Request(route + "/status", {
+    headers: { Cookie: value },
+  }), env, { clock: () => now });
+  assert.equal((await status(proof)).status, 401);
+  assert.equal((await status(session)).status, 401);
+  assert.deepEqual(await (await status(proof + "; " + session)).json(), {
+    state: "signed_in", email: "current@example.test", expiresAt: now + 1800,
+  });
+});
+
 test("new Google identity is linked atomically through normal phone-verified registration", async t => {
   const { start, finish, sql, database } = setup(t);
   seedAccount(sql, "active", false);

@@ -62,5 +62,5 @@ export async function verifyGoogleIdentity({ fetcher, token, clientId, nonce, no
       typeof claims.sub !== "string" || !/^[!-~]{1,255}$/.test(claims.sub)) {
     throw new Error("invalid_identity");
   }
-  return claims.sub;
+  return { subject: claims.sub, email: claims.email };
 }

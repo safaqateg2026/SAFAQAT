@@ -70,6 +70,30 @@ const roles = [
 ] as const;
 
 const languageKey = "safaqat-language";
+const googleStagingOrigin = "https://safaqat-testing.pages.dev";
+
+type GoogleStatus = {
+  state: "pending_enrollment" | "signed_in";
+  email: string;
+  expiresAt: number;
+};
+
+const googleMessages = {
+  ar: {
+    title: "التحقق باستخدام Google",
+    loading: "جارٍ التحقق من نتيجة تسجيل الدخول…",
+    expired: "تعذر تأكيد تسجيل الدخول. حاول مرة أخرى.",
+    pending: "تم التحقق من بريدك الإلكتروني. التسجيل قيد الاستكمال وحسابك غير مفعّل.",
+    signedIn: "تم تسجيل الدخول باستخدام Google.",
+  },
+  en: {
+    title: "Google verification",
+    loading: "Checking your sign-in…",
+    expired: "We couldn’t confirm your sign-in. Please try again.",
+    pending: "Your email is verified. Enrollment is pending and your account is inactive.",
+    signedIn: "You’re signed in with Google.",
+  },
+};
 
 function Icon({ name, className }: { name: keyof typeof iconPaths; className: string }) {
   return (
@@ -113,14 +137,55 @@ function copyWithSelection(text: string) {
 }
 
 export default function SafaqatLanding() {
-  const [dialog, setDialog] = useState<(InstallNotice & { shareUrl?: string; registration?: RegistrationRole }) | null>(null);
+  const [dialog, setDialog] = useState<(InstallNotice & {
+    shareUrl?: string; registration?: RegistrationRole; google?: boolean;
+  }) | null>(null);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [googleStatus, setGoogleStatus] = useState<GoogleStatus | "loading" | "expired">("loading");
   const [shareFeedback, setShareFeedback] = useState("");
   const sharing = useRef(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [language, setLanguage] = useState<Language>("ar");
   const messages = landingMessages[language];
+  const googleCopy = googleMessages[language];
   const direction = language === "ar" ? "rtl" : "ltr";
   const requestInstall = usePwaInstall(language);
+
+  useEffect(() => {
+    if (window.location.origin !== googleStagingOrigin) return;
+    const controller = new AbortController();
+    let expiry: ReturnType<typeof setTimeout>;
+    const timer = window.setTimeout(async () => {
+      setGoogleEnabled(true);
+      const result = new URLSearchParams(window.location.search).get("google");
+      if (result !== "registration_required" && result !== "signed_in" && result !== "failed") return;
+      setDialog({ google: true, title: "", description: "" });
+      if (result === "failed") {
+        setGoogleStatus("expired");
+        return;
+      }
+
+      try {
+        const response = await fetch("/api/auth/google/status", {
+          cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("google_status_unavailable");
+        const status: GoogleStatus = await response.json();
+        if (controller.signal.aborted) return;
+        const remaining = status.expiresAt * 1000 - Date.now();
+        if (remaining <= 0) throw new Error("google_status_expired");
+        setGoogleStatus(status);
+        expiry = setTimeout(() => setGoogleStatus("expired"), remaining);
+      } catch {
+        if (!controller.signal.aborted) setGoogleStatus("expired");
+      }
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      clearTimeout(expiry);
+      controller.abort();
+    };
+  }, []);
 
   useEffect(() => {
     const restorePreference = window.setTimeout(() => {
@@ -283,14 +348,24 @@ export default function SafaqatLanding() {
           <button type="button" className="safaqat-close" aria-label={messages.close} onClick={closeDialog}>
             ×
           </button>
-          <h2 id="safaqat-dialog-title">{dialog?.title}</h2>
-          <p id="safaqat-dialog-description">{dialog?.description}</p>
-          {dialog?.registration && <RegistrationPreview role={dialog.registration} language={language} />}
+          <h2 id="safaqat-dialog-title">{dialog?.google ? googleCopy.title : dialog?.title}</h2>
+          <p id="safaqat-dialog-description" role={dialog?.google ? "status" : undefined}>
+            {dialog?.google ? (
+              googleStatus === "loading" ? googleCopy.loading :
+                googleStatus === "expired" ? googleCopy.expired : <>
+                  <bdi dir="ltr" style={{ overflowWrap: "anywhere" }}>{googleStatus.email}</bdi>
+                  <br />
+                  {googleStatus.state === "signed_in" ? googleCopy.signedIn : googleCopy.pending}
+                </>
+            ) : dialog?.description}
+          </p>
+          {dialog?.registration && <RegistrationPreview role={dialog.registration} language={language} googleEnabled={googleEnabled} />}
           {dialog?.shareUrl && (
             <input className="safaqat-share-link" aria-label={messages.shareLink} dir="ltr" readOnly value={dialog.shareUrl} onFocus={event => event.currentTarget.select()} />
           )}
         </div>
       </dialog>
+      {googleEnabled && <form id="safaqat-google-sign-in" method="post" action="/api/auth/google/start" hidden />}
     </main>
   );
 }

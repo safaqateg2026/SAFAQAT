@@ -115,6 +115,7 @@ test("staging Pages routes Google start and callback on the canonical host", asy
   };
   assert.equal(stagingEnv.APP_ORIGIN, stagingOrigin);
   assert.equal(stagingEnv.PENDING_REGISTRATION_ENABLED, "false");
+  assert.equal(stagingEnv.GOOGLE_PENDING_ENROLLMENT_ENABLED, "true");
 
   const start = await onRequest({
     request: new Request(stagingOrigin + "/api/auth/google/start", {
@@ -139,6 +140,13 @@ test("staging Pages routes Google start and callback on the canonical host", asy
   });
   assert.equal(callback.status, 303);
   assert.equal(callback.headers.get("Location"), "/?google=failed");
+
+  const status = await onRequest({
+    request: new Request(stagingOrigin + "/api/auth/google/status"),
+    env: stagingEnv,
+  });
+  assert.equal(status.status, 401);
+  assert.deepEqual(await status.json(), { error: "google_verification_required" });
 
   const disabled = await onRequest({
     request: new Request(callbackUrl),
