@@ -5,6 +5,7 @@ import {
 import { handleWhatsAppRoute } from "../providers/whatsappRoute.mjs";
 import { createAccountApi } from "../accountApi.mjs";
 import { createDeliveryApi } from "../deliveryApi.mjs";
+import { googleAuthConfigured, handleGoogleAuth } from "../googleAuthApi.mjs";
 
 function json(status, body) {
   return Response.json(body, {
@@ -38,6 +39,10 @@ export default {
 
       if (url.pathname === "/api/webhooks/whatsapp") {
         return await handleWhatsAppRoute(request, env);
+      }
+
+      if (url.pathname.startsWith("/api/auth/google/")) {
+        return await handleGoogleAuth(request, env);
       }
 
       if (url.pathname.startsWith("/api/registration/")) {
@@ -80,6 +85,7 @@ export default {
           key,
           origin: env.APP_ORIGIN,
           businessPhone: env.WHATSAPP_BUSINESS_PHONE,
+          googleEnabled: Boolean(googleAuthConfigured(env)),
           trustedRateSubject: request => {
             const ip = request.headers.get(
               "CF-Connecting-IP"

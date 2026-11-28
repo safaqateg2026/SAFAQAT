@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { handleGoogleAuth } from "../googleAuthApi.mjs";
+import { base64url } from "../googleOidc.mjs";
+import { createPendingRegistration, verifyPendingRegistration } from "../pendingRegistration.mjs";
+import { writePendingRegistrationCookie } from "../pendingRegistrationCookie.mjs";
+import { completeRegistration } from "../registrationCompletion.mjs";
+import { findActiveSession } from "../sessions.mjs";
+import { databaseForTest } from "./sqliteAdapter.mjs";
+
+const origin = "https://safaqat-testing.pages.dev";
+const route = origin + "/api/auth/google";
+const now = 1_800_000_000;
+const subject = "google-test-subject";
+const clientId = "test.apps.googleusercontent.com";
+const encoder = new TextEncoder();
+const keys = await crypto.subtle.generateKey({
+  name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
+  publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256",
+}, true, ["sign", "verify"]);
+const jwk = { ...await crypto.subtle.exportKey("jwk", keys.publicKey), kid: "key", alg: "RS256", use: "sig" };
+
+function cookie(response, name) {
+  return response.headers.getSetCookie().find(value => value.startsWith(name + "="))?.split(";")[0];
+}
+
+function setup(t) {
+  const { database, sql } = databaseForTest(t);
+  const env = {
+    APP_ORIGIN: origin, DB: database, GOOGLE_AUTH_ENABLED: "true",
+    ACCOUNTS_ENABLED: "true", PENDING_REGISTRATION_ENABLED: "true",
+    GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: "synthetic-google-secret",
+  };
+  const start = async () => {
+    const result = await handleGoogleAuth(new Request(route + "/start", {
+      method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.5" },
+    }), env, { clock: () => now });
+    assert.equal(result.status, 303);
+    const authorization = new URL(result.headers.get("Location"));
+    assert.equal(authorization.origin, "https://accounts.google.com");
+    assert.equal(authorization.searchParams.get("code_challenge_method"), "S256");
+    assert.equal(authorization.searchParams.get("redirect_uri"), route + "/callback");
+    assert.match(result.headers.getSetCookie()[0], /Secure; HttpOnly; SameSite=Lax/);
+    return {
+      authorization,
+      browserCookie: cookie(result, "__Host-safaqat_google_flow"),
+      state: authorization.searchParams.get("state"),
+    };
+  };
+  async function finish(flow, options = {}) {
+    const { authorization, browserCookie, state } = flow;
+    const fetcher = async (url, init) => {
+      options.onFetch?.();
+      if (url === "https://www.googleapis.com/oauth2/v3/certs") return Response.json({ keys: [jwk] });
+      assert.equal(url, "https://oauth2.googleapis.com/token");
+      assert.equal(init.redirect, "error");
+      assert.equal(init.body.get("redirect_uri"), route + "/callback");
+      const challenge = await crypto.subtle.digest("SHA-256", encoder.encode(init.body.get("code_verifier")));
+      assert.equal(base64url(new Uint8Array(challenge)), authorization.searchParams.get("code_challenge"));
+      const payload = {
+        iss: "https://accounts.google.com", aud: clientId, exp: now + 300, iat: now,
+        sub: subject, nonce: authorization.searchParams.get("nonce"),
+        email: "test@example.test", email_verified: true, ...options.claims,
+      };
+      const parts = [{ alg: "RS256", kid: "key" }, payload]
+        .map(value => base64url(encoder.encode(JSON.stringify(value)))).join(".");
+      const signature = options.forge ? new Uint8Array(256) : new Uint8Array(
+        await crypto.subtle.sign("RSASSA-PKCS1-v1_5", keys.privateKey, encoder.encode(parts)),
+      );
+      return Response.json({ id_token: parts + "." + base64url(signature) });
+    };
+    return handleGoogleAuth(new Request(
+      route + "/callback?code=synthetic&state=" + state + (options.suffix ?? ""),
+      { headers: { Cookie: browserCookie } },
+    ), env, { fetcher, clock: () => options.now ?? now });
+  }
+  return { sql, database, env, start, finish };
+}
+
+function seedAccount(sql, state, linked) {
+  sql.exec(`
+    INSERT INTO subscriber
+      (id, role, phone, email, full_name, birth_date, governorate_code,
+       district_code, address, latitude, longitude, created_at)
+    VALUES ('existing', 'consumer', '+201000000009', 'test@example.test', 'Test', '1990-01-01',
+      'test', 'district', 'Test', 30, 31, 1);
+    INSERT INTO subscriber_policy_acceptance VALUES
+      ('existing', 'terms', 'v1', 1), ('existing', 'privacy', 'v1', 1),
+      ('existing', 'commission', 'v1', 1), ('existing', 'sales_purchase', 'v1', 1),
+      ('existing', 'delivery', 'v1', 1);
+    UPDATE subscriber SET state = '${state}', phone_verified_at = 1, email_verified_at = 1;
+  `);
+  if (linked) sql.prepare("INSERT INTO subscriber_google_identity VALUES (?, 'existing', 1)").run(subject);
+}
+
+test("callback is browser-bound, rejects ambiguous parameters and consumes state exactly once", async t => {
+  const { start, finish } = setup(t);
+  const flow = await start();
+  const onFetch = () => assert.fail("invalid callback reached Google");
+  assert.equal((await finish({ ...flow, state: "a".repeat(64) }, { onFetch })).status, 400);
+  assert.equal((await finish({ ...flow, browserCookie: "" }, { onFetch })).status, 400);
+  assert.equal((await finish(flow, { suffix: "&code=duplicate", onFetch })).status, 400);
+  assert.equal((await finish(flow, { now: now + 600, onFetch })).status, 400);
+  const responses = await Promise.all([finish(flow), finish(flow)]);
+  assert.deepEqual(responses.map(result => result.status).sort(), [303, 400]);
+  assert.equal(responses.find(result => result.status === 303).headers.get("Location"), "/?google=registration_required");
+});
+
+test("invalid signatures and identity claims never issue a session or registration proof", async t => {
+  const { start, finish, sql } = setup(t);
+  seedAccount(sql, "active", true);
+  for (const options of [
+    { forge: true }, { claims: { nonce: "wrong" } }, { claims: { aud: "another-client" } },
+    { claims: { iss: "https://untrusted.test" } }, { claims: { exp: now } },
+    { claims: { email_verified: false } },
+  ]) {
+    const response = await finish(await start(), options);
+    assert.equal(response.headers.get("Location"), "/?google=failed");
+    assert.equal(cookie(response, "__Host-safaqat_session"), undefined);
+  }
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM subscriber_session").get().n, 0);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM subscriber_google_flow").get().n, 0);
+});
+
+test("only an active linked subscriber receives the existing audited session", async t => {
+  const { start, finish, sql, database } = setup(t);
+  seedAccount(sql, "incomplete", true);
+  assert.equal(cookie(await finish(await start()), "__Host-safaqat_session"), undefined);
+  sql.exec("UPDATE subscriber SET state = 'active'");
+  const response = await finish(await start());
+  const session = cookie(response, "__Host-safaqat_session").split("=")[1];
+  assert.equal((await findActiveSession(database, session, now)).subscriberId, "existing");
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM subscriber_audit_event WHERE event_type = 'session_issued'").get().n, 1);
+  assert.equal(cookie(await finish(await start()), "__Host-safaqat_session"), undefined);
+});
+
+test("new Google identity is linked atomically through normal phone-verified registration", async t => {
+  const { start, finish, sql, database } = setup(t);
+  seedAccount(sql, "active", false);
+  const callback = await finish(await start());
+  assert.equal(cookie(callback, "__Host-safaqat_session"), undefined);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM subscriber_google_identity").get().n, 0);
+  const googleCookie = cookie(callback, "__Host-safaqat_google_registration");
+  const key = await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const phone = "+201000000001";
+  const pending = await createPendingRegistration(database, key, {
+    phone, rateSubject: "test", now, expiresAt: now + 300,
+  });
+  const policyVersions = new Map(["terms", "privacy", "commission", "sales_purchase", "delivery"]
+    .map(policy => [policy, "v1"]));
+  const catalogs = {
+    today: "2026-11-28", districts: new Map([["test", new Set(["district"])]]),
+    activities: new Set(), policyVersions,
+  };
+  const complete = (proof = googleCookie) => completeRegistration({
+    database, key, catalogs, now: now + 2, googleEnabled: true,
+    request: new Request(origin + "/api/registration/complete", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: writePendingRegistrationCookie(pending, now).split(";")[0] + "; " + proof,
+      },
+      body: JSON.stringify({
+        role: "consumer", phone, fullName: "Test Subscriber", birthDate: "1990-01-01",
+        governorateCode: "test", districtCode: "district", address: "Test", latitude: 30,
+        longitude: 31, policyVersions: Object.fromEntries(policyVersions),
+      }),
+    }),
+  });
+  assert.equal((await complete()).status, 422);
+  assert.equal(await verifyPendingRegistration(database, key, {
+    id: pending.id, proof: pending.proof, sender: phone, purpose: "registration",
+  }, now + 1), true);
+  assert.equal((await complete("__Host-safaqat_google_registration=" + "a".repeat(64))).status, 409);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM subscriber").get().n, 1);
+  const results = await Promise.all([complete(), complete()]);
+  assert.equal(results.filter(result => result.status === 201).length, 1);
+  assert.equal(results.find(result => result.status === 201).body.activated, false);
+  const linked = sql.prepare(`
+    SELECT subscriber.id, state, role FROM subscriber_google_identity AS google
+    JOIN subscriber ON subscriber.id = google.subscriber_id WHERE google.subject = ?
+  `).get(subject);
+  assert.notEqual(linked.id, "existing");
+  assert.equal(linked.state, "incomplete");
+  assert.equal(linked.role, "consumer");
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM subscriber_google_flow").get().n, 0);
+});

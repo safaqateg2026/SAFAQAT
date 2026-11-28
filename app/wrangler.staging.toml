@@ -1,0 +1,21 @@
+name = "safaqat-testing"
+pages_build_output_dir = "./out"
+compatibility_date = "2026-11-25"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "safaqat-testing"
+database_id = "cdfd5576-8f33-4b6b-b924-720c9ec7d073"
+migrations_dir = "../backend/migrations"
+
+[[r2_buckets]]
+binding = "PRIVATE_BUCKET"
+bucket_name = "safaqat-private-testing"
+
+[vars]
+APP_ORIGIN = "https://safaqat-testing.pages.dev"
+GOOGLE_AUTH_ENABLED = "true"
+ACCOUNTS_ENABLED = "true"
+PENDING_REGISTRATION_ENABLED = "false"
+WHATSAPP_WEBHOOK_ENABLED = "false"
+DELIVERY_ENABLED = "false"

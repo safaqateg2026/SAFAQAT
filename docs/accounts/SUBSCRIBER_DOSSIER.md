@@ -62,6 +62,30 @@ Identity extraction and liveness require trusted results.
 Never simulate successful verification.
 Never activate an account using client-provided verification flags.
 
+### Google authentication foundation
+
+A same-origin `POST /api/auth/google/start` begins the Google authorization
+redirect. The staging callback is
+`https://safaqat-testing.pages.dev/api/auth/google/callback`. The callback
+signs in an active subscriber linked by Google subject. A new subject receives
+a short-lived proof for the normal phone-verified registration workflow. The
+registration transaction creates the subscriber and consumes the proof together.
+Account review and optional contact email verification follow their own workflows.
+
+The Pages Function passes `context.env` directly to the backend.
+`app/wrangler.staging.toml` supplies the canonical staging origin and
+testing-only D1 and R2 bindings. The isolated test enables Google and
+accounts, with pending registration, WhatsApp, and delivery disabled.
+Use an active, Google-linked staging subscriber for a successful sign-in
+test. An unlinked Google account exercises the rejection path. The approved
+registration interface still displays the Google control as disabled.
+
+The existing `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` bindings are
+managed in Cloudflare. For the approved rollout, use the canonical
+deployment environment of the testing project so the registered callback
+and its secret bindings are available. Migration 0021 is already applied
+to the testing database.
+
 ## Deployment gates
 
 Cloud persistence, private document storage, external providers,

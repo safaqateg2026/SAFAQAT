@@ -1,3 +1,4 @@
+import { googleRegistrationCookie } from "./googleRegistration.mjs";
 import {
   completeRegistration
 } from "./registrationCompletion.mjs";
@@ -26,7 +27,7 @@ import {
   reserveAuthAttempt
 } from "./authRateLimit.mjs";
 
-function response(status, body, cookie) {
+function response(status, body, cookie, clearGoogleCookie = false) {
   const headers = new Headers({
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
@@ -35,7 +36,8 @@ function response(status, body, cookie) {
     "Content-Security-Policy": "default-src 'none'"
   });
 
-  if (cookie) headers.set("Set-Cookie", cookie);
+  if (cookie) headers.append("Set-Cookie", cookie);
+  if (clearGoogleCookie) headers.append("Set-Cookie", googleRegistrationCookie("", 0));
 
   return Response.json(body, { status, headers });
 }
@@ -95,6 +97,7 @@ export function createPendingRegistrationApi({
   businessPhone,
   trustedRateSubject,
   completionCatalogs = null,
+  googleEnabled = false,
   clock = () => Math.floor(Date.now() / 1000)
 }) {
   if (!database ||
@@ -200,6 +203,7 @@ export function createPendingRegistrationApi({
           database,
           key,
           catalogs: await completionCatalogs(now),
+          googleEnabled,
           now
         });
 
@@ -208,7 +212,8 @@ export function createPendingRegistrationApi({
           result.body,
           result.clearCookie
             ? clearPendingRegistrationCookie()
-            : undefined
+            : undefined,
+          result.clearGoogleCookie
         );
       }
 

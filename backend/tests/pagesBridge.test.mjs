@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { databaseForTest } from "./sqliteAdapter.mjs";
 
 import {
   onRequest
@@ -99,4 +100,50 @@ test("Pages functions do not intercept application assets", () => {
 
   assert.deepEqual(routes.include, ["/api/*"]);
   assert.deepEqual(routes.exclude, []);
+});
+
+test("staging Pages routes Google start and callback on the canonical host", async t => {
+  const config = readFileSync(new URL("../../app/wrangler.staging.toml", import.meta.url), "utf8");
+  const stagingOrigin = "https://safaqat-testing.pages.dev";
+  const { database } = databaseForTest(t);
+  const stagingEnv = {
+    ...Object.fromEntries([...config.matchAll(/^([A-Z_]+) = "([^"]+)"$/gm)]
+      .map(([, key, value]) => [key, value])),
+    DB: database,
+    GOOGLE_CLIENT_ID: "test.apps.googleusercontent.com",
+    GOOGLE_CLIENT_SECRET: "synthetic-google-secret",
+  };
+  assert.equal(stagingEnv.APP_ORIGIN, stagingOrigin);
+  assert.equal(stagingEnv.PENDING_REGISTRATION_ENABLED, "false");
+
+  const start = await onRequest({
+    request: new Request(stagingOrigin + "/api/auth/google/start", {
+      method: "POST",
+      headers: { Origin: stagingOrigin, "CF-Connecting-IP": "192.0.2.10" },
+    }),
+    env: stagingEnv,
+  });
+  assert.equal(start.status, 303);
+  const authorization = new URL(start.headers.get("Location"));
+  const callbackUrl = stagingOrigin + "/api/auth/google/callback";
+  assert.equal(authorization.origin, "https://accounts.google.com");
+  assert.equal(authorization.searchParams.get("redirect_uri"), callbackUrl);
+
+  const state = authorization.searchParams.get("state");
+  const cookie = start.headers.getSetCookie()[0].split(";")[0];
+  const callback = await onRequest({
+    request: new Request(callbackUrl + "?error=access_denied&state=" + state, {
+      headers: { Cookie: cookie },
+    }),
+    env: stagingEnv,
+  });
+  assert.equal(callback.status, 303);
+  assert.equal(callback.headers.get("Location"), "/?google=failed");
+
+  const disabled = await onRequest({
+    request: new Request(callbackUrl),
+    env: { ...stagingEnv, GOOGLE_AUTH_ENABLED: "false" },
+  });
+  assert.equal(disabled.status, 503);
+  assert.deepEqual(await disabled.json(), { error: "google_auth_disabled" });
 });

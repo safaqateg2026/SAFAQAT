@@ -1,3 +1,4 @@
+import { prepareGoogleRegistrationLink } from "./googleRegistration.mjs";
 import {
   isEligibleBirthDate,
   validatePlate
@@ -169,6 +170,10 @@ async function persistRegistration(
     );
   }
 
+  if (verification?.googleToken) {
+    statements.push(...await prepareGoogleRegistrationLink(database, verification.googleToken, id, now));
+  }
+
   await database.batch(statements);
   return { subscriberId: id };
 }
@@ -185,7 +190,7 @@ export async function saveRegistration(
 
 // Public registration must use this verified path.
 export async function saveVerifiedRegistration(
-  database, key, binding, input, catalogs, now
+  database, key, binding, input, catalogs, now, googleToken = null
 ) {
   const issues = validateRegistration(input, catalogs);
 
@@ -229,6 +234,6 @@ export async function saveVerifiedRegistration(
 
   return persistRegistration(
     database, input, catalogs, now,
-    { key, binding }
+    { key, binding, googleToken }
   );
 }

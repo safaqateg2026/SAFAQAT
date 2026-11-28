@@ -1,3 +1,4 @@
+import { readGoogleRegistrationCookie } from "./googleRegistration.mjs";
 import { saveVerifiedRegistration } from "./registration.mjs";
 import { readBoundedBody } from "./providers/webhookSecurity.mjs";
 import { readPendingRegistrationCookie } from "./pendingRegistrationCookie.mjs";
@@ -88,7 +89,7 @@ export function validCompletionInput(input) {
 }
 
 export async function completeRegistration({
-  request, database, key, catalogs, now
+  request, database, key, catalogs, now, googleEnabled = false
 }) {
   if (!catalogs ||
       !(catalogs.districts instanceof Map) ||
@@ -146,9 +147,10 @@ export async function completeRegistration({
     };
   }
 
+  const googleToken = googleEnabled ? readGoogleRegistrationCookie(request) : null;
   try {
     const result = await saveVerifiedRegistration(
-      database, key, binding, input, catalogs, now
+      database, key, binding, input, catalogs, now, googleToken
     );
 
     if (result.issues?.length) {
@@ -174,7 +176,8 @@ export async function completeRegistration({
         saved: true,
         activated: false
       },
-      clearCookie: true
+      clearCookie: true,
+      ...(googleToken && { clearGoogleCookie: true })
     };
   } catch {
     return {
