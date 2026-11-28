@@ -10,7 +10,7 @@ const html = await readFile(liveHtmlFile, "utf8");
 assert.equal((html.match(/<\/head>/g) ?? []).length, 1);
 assert.match(html, /<button[^>]+class="safaqat-guest"/);
 assert.match(html, /اشتري لنشاطك التجاري/);
-assert.ok(!html.includes("/marketplace/entry.js"), "Guest entry is already installed");
+const hasGuestEntry = html.includes("/marketplace/entry.js");
 
 const destination = resolve(outputDir);
 const assets = join(destination, "assets");
@@ -37,6 +37,12 @@ async function marketplaceFiles(relative) {
   }
 }
 await marketplaceFiles("marketplace");
+const lazyManifest = JSON.parse(await readFile(join(exportDir, "../.next/react-loadable-manifest.json"), "utf8"));
+for (const [key, item] of Object.entries(lazyManifest)) {
+  if (key.includes("marketplace/Marketplace.tsx")) {
+    for (const file of item.files) refs.add("/_next/" + file);
+  }
+}
 for (const ref of refs) await copy(ref);
 
 assert.ok(paths.has("/marketplace/index.html") && paths.has("/marketplace/entry.js"));
@@ -44,7 +50,9 @@ for (const name of ["categories", "products", "product", "cart", "orders", "mess
   assert.ok(paths.has("/marketplace/" + name + "/index.html"), "Missing route " + name);
 }
 const injection = '<script src="/marketplace/entry.js" defer></script>';
-await writeFile(join(assets, "index.html"), html.replace("</head>", injection + "</head>"));
-paths.add("/index.html");
+if (!hasGuestEntry) {
+  await writeFile(join(assets, "index.html"), html.replace("</head>", injection + "</head>"));
+  paths.add("/index.html");
+}
 await writeFile(join(destination, "candidate-paths.json"), JSON.stringify([...paths].sort(), null, 2) + "\n");
-console.log("Prepared marketplace routes and their referenced chunks. The only existing HTML change is the guest-entry script tag.");
+console.log("Prepared marketplace routes and their referenced chunks. " + (hasGuestEntry ? "Production landing HTML is excluded." : "Added the guest-entry script tag."));

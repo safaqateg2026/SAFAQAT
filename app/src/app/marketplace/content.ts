@@ -10,7 +10,7 @@ export const categories = [
   { id: "dairy", name: ["ألبان", "Dairy"], icon: "drop" },
   { id: "snacks", name: ["سناكس", "Snacks"], icon: "bag" },
   { id: "oils", name: ["زيوت", "Oils"], icon: "drop" },
-  { id: "frozen", name: ["تجميد", "Frozen"], icon: "snow" },
+  { id: "frozen", name: ["مجمدات", "Frozen"], icon: "snow" },
   { id: "other", name: ["المزيد", "More"], icon: "layers" },
 ] as const satisfies ReadonlyArray<{ id: string; name: Label; icon: string }>;
 
@@ -50,6 +50,10 @@ export const copy = {
   guestBrowse: ["يمكنك الآن تصفح التطبيق ومشاهدة المنتجات والأسعار بكل حرية.", "Browse the app and view products and prices freely."],
   guestJoin: ["للشراء أو طلب عروض الجملة، قم بإنشاء حساب أو تسجيل الدخول لاحقًا.", "To buy or request wholesale offers, create an account or sign in later."],
   browse: ["تصفح المنتجات", "Browse products"], search: ["ابحث عن قسم أو منتج", "Search categories or products"],
+  sort: ["الترتيب", "Sort"],
+  defaultSort: ["الترتيب الافتراضي", "Default order"],
+  categorySort: ["الأقسام أبجدياً", "Category A–Z"],
+  governorateFilter: ["تصفية حسب المحافظة", "Filter by governorate"],
   all: ["الكل", "All"], sample: ["منتج تجريبي", "Sample product"],
   noPrice: ["السعر غير منشور", "Price unpublished"], unavailable: ["غير منشور", "Unpublished"],
   supplier: ["المورد", "Supplier"], stock: ["التوفر", "Availability"], wholesale: ["سعر الجملة", "Wholesale price"],

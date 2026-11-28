@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import Marketplace from "../Marketplace";
+import { governorates } from "../../registrationGeography";
 import { sections, type Section } from "../content";
 
 export function generateStaticParams() {
@@ -10,5 +11,8 @@ export default async function MarketplacePage({ params }: { params: Promise<{ se
   const { section = [] } = await params;
   const view = section[0] ?? "dashboard";
   if (section.length > 1 || (view !== "dashboard" && !sections.includes(view as Section))) notFound();
-  return <Marketplace section={view as Section | "dashboard"} />;
+  const options = view === "coverage" || view === "nearby"
+    ? governorates.map(({ code, ar, en }) => ({ code, ar, en }))
+    : undefined;
+  return <Marketplace section={view as Section | "dashboard"} governorates={options} />;
 }

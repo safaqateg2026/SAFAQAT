@@ -1,15 +1,21 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- The production landing is a separate static export. */
 "use client";
 
-import Image from "next/image";
-import { useEffect, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { memo, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { categories, copy, labels, products, roles, type Language, type Product, type Section } from "./content";
+import Selection from "./Selection";
 import "./marketplace.css";
+
+const CoverageMap = dynamic(() => import("./CoverageMap"), { loading: () => <div className="mp-map mp-map-reserved" aria-hidden="true" /> });
 
 export { sections } from "./content";
 export type { Section } from "./content";
 type View = Section | "dashboard";
 type Cart = Record<string, number>;
+export type GovernorateOption = { code: string; ar: string; en: string };
 type Translate = (value: readonly [string, string]) => string;
 
 const root = "/marketplace/";
@@ -52,51 +58,46 @@ function href(view: View, query = "") {
   return (view === "dashboard" ? root : root + view + "/") + query;
 }
 
-function ProductImage({ product, size = 100 }: { product: Product; size?: number }) {
-  return <Image className="mp-product-art" src={product.image} alt="" width={size} height={size} unoptimized />;
+const ProductImage = memo(function ProductImage({ product, size = 100 }: { product: Product; size?: number }) {
+  const branded = product.image === "/images/brand-original.png";
+  const visibleWidth = size === 100 ? 75 : size === 76 ? 58 : size;
+  // The public export has no image optimizer. These are pre-sized derivatives of the production wordmark.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="mp-product-art" src={branded ? "/marketplace/product-logo-144-v1.webp" : product.image}
+    srcSet={branded ? [144, 256, 512].map(width => `/marketplace/product-logo-${width}-v1.webp ${width}w`).join(", ") : undefined}
+    sizes={branded ? visibleWidth + "px" : undefined} alt="" width={size} height={size}
+    loading={size === 216 ? "eager" : "lazy"} decoding="async" />;
+});
+
+function RouteQuery({ onChange }: { onChange: (params: string) => void }) {
+  const params = useSearchParams().toString();
+  useEffect(() => onChange(params), [params, onChange]);
+  return null;
 }
 
-function CoverageMap({ t }: { t: Translate }) {
-  return <figure className="mp-map">
-    <svg viewBox="0 0 440 330" role="img" aria-label={t(copy.coverageSample)}>
-      <defs>
-        <pattern id="mp-map-grid" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M22 0H0V22" fill="none" stroke="#79508c" opacity=".38" /></pattern>
-        <radialGradient id="mp-map-fill"><stop stopColor="#692c83" /><stop offset="1" stopColor="#1c0b33" /></radialGradient>
-        <filter id="mp-map-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
-      </defs>
-      <rect width="440" height="330" fill="url(#mp-map-fill)" />
-      <rect width="440" height="330" fill="url(#mp-map-grid)" />
-      <path d="M64 130l18-17 17-3 11-30 23 3 16-24 23 8 29-17 22 13 26-30 14 19 26 10 4 19 26 8 17-2 4 22 30 24-13 25 17 19-16 24 14 17-22 13-8 29-31-3-19 20-19-3-32 31-25-19-17 5-19-21-23 7-27-21-16 9-17-22-28 3-6-23-21-11 9-20-20-15 22-21z" fill="#8337ae" fillOpacity=".15" stroke="#ec85ff" strokeWidth="2" filter="url(#mp-map-glow)" />
-      <circle cx="220" cy="169" r="93" fill="#ec9326" fillOpacity=".14" stroke="#ffc65a" strokeWidth="2" strokeDasharray="3 4" filter="url(#mp-map-glow)" />
-      {[[121,108],[288,87],[315,162],[131,217],[293,248],[190,269]].map(([x,y]) =>
-        <g key={x} transform={`translate(${x} ${y})`} fill="#df85ff"><path d="M0 13S-8 4-8-1a8 8 0 0 1 16 0c0 5-8 14-8 14z" /><circle cy="-1" r="3" fill="#3d1359" /></g>
-      )}
-      <g transform="translate(220 145)" fill="#ffd563" filter="url(#mp-map-glow)"><path d="M0 21S-13 5-13-2a13 13 0 0 1 26 0C13 5 0 21 0 21z" /><circle cy="-2" r="5" fill="#4c1c44" /></g>
-      <path d="M145 214h150m-150 0 8-5m-8 5 8 5m142-5-8-5m8 5-8 5" stroke="#ffcf66" strokeWidth="2" />
-      <rect x="183" y="201" width="74" height="26" rx="10" fill="#492446" />
-      <text x="220" y="220" textAnchor="middle" fill="#fff0bc" fontSize="16" fontWeight="700">{t(copy.distance)}</text>
-    </svg>
-    <figcaption>{t(copy.coverageSample)} · {t(copy.noLocation)}</figcaption>
-  </figure>;
-}
-
-export default function Marketplace({ section }: { section: View }) {
+export default function Marketplace({ section, governorates }: { section: View; governorates?: GovernorateOption[] }) {
   const [lang, setLang] = useState<Language>("ar");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [productId, setProductId] = useState("");
+  const [sort, setSort] = useState("");
+  const [governorate, setGovernorate] = useState("");
+  const router = useRouter();
   const [cart, setCart] = useState<Cart>({});
   const [announcement, setAnnouncement] = useState("");
   const [nearbyFilter, setNearbyFilter] = useState<"all" | "requests" | "offers">("all");
-  const [session, setSession] = useState<"loading" | "guest" | "active">("loading");
-  const t: Translate = value => value[lang === "ar" ? 0 : 1];
+  const [sessionCheck, setSession] = useState<{ view: View; result: "guest" | "active" } | null>(null);
+  const session = sessionCheck?.view === section ? sessionCheck.result : "loading";
+  const t: Translate = useCallback(value => value[lang === "ar" ? 0 : 1], [lang]);
+  const applyQuery = useCallback((search: string) => {
+    const params = new URLSearchParams(search);
+    setQuery(params.get("q")?.slice(0, 100) ?? "");
+    setCategory(categories.find(item => item.id === params.get("category"))?.id ?? "");
+    setProductId(params.get("id") ?? "");
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const params = new URLSearchParams(window.location.search);
-      setQuery(params.get("q")?.slice(0, 100) ?? "");
-      setCategory(categories.find(item => item.id === params.get("category"))?.id ?? "");
-      setProductId(params.get("id") ?? "");
       try {
         if (localStorage.getItem(languageKey) === "en") setLang("en");
         const saved: unknown = JSON.parse(sessionStorage.getItem(cartKey) ?? "{}");
@@ -127,10 +128,10 @@ export default function Marketplace({ section }: { section: View }) {
         });
         const result = response.ok ? await response.json() : null;
         if (!controller.signal.aborted) {
-          setSession(result && typeof result.role === "string" && result.expiresAt * 1000 > Date.now() ? "active" : "guest");
+          setSession({ view: section, result: result && typeof result.role === "string" && result.expiresAt * 1000 > Date.now() ? "active" : "guest" });
         }
       } catch {
-        if (!controller.signal.aborted) setSession("guest");
+        if (!controller.signal.aborted) setSession({ view: section, result: "guest" });
       }
     }
     void check();
@@ -158,11 +159,15 @@ export default function Marketplace({ section }: { section: View }) {
   const categoryName = (id: string) => categories.find(item => item.id === id)?.name ?? copy.all;
   const visibleProducts = products.filter(item => (!category || item.category === category) &&
     (matches(item.name) || matches(categoryName(item.category))));
+  if (sort === "category") visibleProducts.sort((a, b) => t(categoryName(a.category)).localeCompare(t(categoryName(b.category)), lang));
   const selected = products.find(item => item.id === productId);
+  const governorateFilter = governorates && <Selection label={t(copy.governorateFilter)} value={governorate}
+    options={[{ value: "", label: t(copy.all) }, ...governorates.map(item => ({ value: item.code, label: item[lang] }))]}
+    onChange={setGovernorate} />;
   const empty = (icon: string, text: string) => <div className="mp-empty mp-panel"><Icon name={icon} /><p>{text}</p></div>;
-  const rowLink = (view: View, icon: string, text?: string) => <a className="mp-row mp-panel" href={href(view)}>
+  const rowLink = (view: View, icon: string, text?: string) => <Link prefetch={false} className="mp-row mp-panel" href={href(view)}>
     <span className="mp-icon"><Icon name={icon} /></span><span><strong>{text ?? t(labels[view])}</strong></span><Icon name="chev" />
-  </a>;
+  </Link>;
 
   let body: ReactNode;
   switch (section) {
@@ -170,13 +175,18 @@ export default function Marketplace({ section }: { section: View }) {
       body = <>
         <section className="mp-guest">
           <div><h2><Icon name="eye" />{t(copy.guest)}</h2><p>{t(copy.guestBrowse)}</p><p>{t(copy.guestJoin)}</p></div>
-          <Image src="/marketplace/guest-store.webp" alt="" width={288} height={312} unoptimized />
+          {/* eslint-disable-next-line @next/next/no-img-element -- The illustration is already optimized for this static export. */}
+          <img src="/marketplace/guest-store.webp" alt="" width={288} height={312} decoding="async" />
         </section>
-        <form className="mp-search mp-panel" method="get" action={href("products")}><Icon name="search" />
+        <form className="mp-search mp-panel" method="get" action={href("products")} onSubmit={event => {
+          event.preventDefault();
+          const value = String(new FormData(event.currentTarget).get("q") ?? "");
+          router.push(href("products", "?q=" + encodeURIComponent(value)));
+        }}><Icon name="search" />
           <input name="q" type="search" aria-label={t(copy.search)} placeholder={t(copy.search)} maxLength={100} />
         </form>
         <div className="mp-quick">{[["categories", "layers"], ["products", "box"], ["roles", "team"], ["cart", "cart"]].map(([view, icon]) =>
-          <a className="mp-panel" href={href(view as View)} key={view}><Icon name={icon} />{t(labels[view as View])}</a>)}</div>
+          <Link prefetch={false} className="mp-panel" href={href(view as View)} key={view}><Icon name={icon} />{t(labels[view as View])}</Link>)}</div>
         <div className="mp-rows">{rowLink("nearby", "pin")}{rowLink("coverage", "pin")}</div>
       </>;
       break;
@@ -185,7 +195,7 @@ export default function Marketplace({ section }: { section: View }) {
       body = <>
         <label className="mp-search mp-panel"><Icon name="search" /><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t(copy.search)} aria-label={t(copy.search)} /></label>
         {filtered.length ? <div className="mp-category-grid">{filtered.map(item =>
-          <a className="mp-panel" key={item.id} href={href("products", "?category=" + item.id)}><Icon name={item.icon} /><strong>{t(item.name)}</strong></a>
+          <Link prefetch={false} className="mp-panel" key={item.id} href={href("products", "?category=" + item.id)}><Icon name={item.icon} /><strong>{t(item.name)}</strong></Link>
         )}</div> : empty("search", t(copy.none))}
       </>;
       break;
@@ -193,16 +203,19 @@ export default function Marketplace({ section }: { section: View }) {
     case "products":
       body = <>
         <label className="mp-search mp-panel"><Icon name="search" /><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t(copy.search)} aria-label={t(copy.search)} /></label>
-        <label className="mp-filter">{t(labels.categories)}<select value={category} onChange={event => setCategory(event.target.value)}>
-          <option value="">{t(copy.all)}</option>{categories.map(item => <option value={item.id} key={item.id}>{t(item.name)}</option>)}
-        </select></label>
+        <div className="mp-filters">
+          <Selection label={t(labels.categories)} value={category} onChange={setCategory}
+            options={[{ value: "", label: t(copy.all) }, ...categories.map(item => ({ value: item.id, label: t(item.name) }))]} />
+          <Selection label={t(copy.sort)} value={sort} onChange={setSort}
+            options={[{ value: "", label: t(copy.defaultSort) }, { value: "category", label: t(copy.categorySort) }]} />
+        </div>
         <p className="mp-note">{t(copy.noCatalog)}</p>
         {visibleProducts.length ? <div className="mp-product-grid">{visibleProducts.map(item =>
           <article key={item.id} className="mp-product mp-panel">
-            <a href={href("product", "?id=" + item.id)} className="mp-product-link">
+            <Link prefetch={false} href={href("product", "?id=" + item.id)} className="mp-product-link">
               <ProductImage product={item} /><div><h2>{t(item.name)}</h2><p>{t(categoryName(item.category))}</p>
                 {item.placeholder && <span className="mp-tag">{t(copy.sample)}</span>}</div>
-            </a>
+            </Link>
             <div className="mp-product-bottom"><span>{t(item.priceLabel ?? copy.noPrice)}</span>
               <button className="mp-gold" type="button" onClick={() => quantity(item.id, (cart[item.id] ?? 0) + 1)}>{t(copy.add)}</button>
             </div>
@@ -234,13 +247,13 @@ export default function Marketplace({ section }: { section: View }) {
               <button type="button" className="mp-text" onClick={() => quantity(item.id, 0)}>{t(copy.remove)}</button>
             </article>)}</div>
             <aside className="mp-panel mp-summary"><h2>{t(copy.summary)}</h2><p>{t(copy.units)} <strong>{count}</strong></p>
-              <p>{t(copy.noPrice)}</p><a className="mp-gold" href={href("account")}><Icon name="lock" />{t(copy.checkout)}</a>
+              <p>{t(copy.noPrice)}</p><Link prefetch={false} className="mp-gold" href={href("account")}><Icon name="lock" />{t(copy.checkout)}</Link>
             </aside>
           </div>}
       </>;
       break;
     case "coverage":
-      body = <div className="mp-geo"><div className="mp-rows">
+      body = <div className="mp-geo"><div className="mp-rows">{governorateFilter}
         <dl className="mp-panel mp-facts"><div><dt>{t(copy.governorate)}</dt><dd>{t(copy.noLocation)}</dd></div>
           <div><dt>{t(copy.radius)}</dt><dd>{t(copy.distance)}</dd></div>
           <div><dt>{t(copy.priority)}</dt><dd>{t(copy.localFirst)}</dd></div></dl>
@@ -248,7 +261,7 @@ export default function Marketplace({ section }: { section: View }) {
       </div><CoverageMap t={t} /></div>;
       break;
     case "nearby":
-      body = <>
+      body = <>{governorateFilter}
         <div className="mp-tabs" role="group" aria-label={t(labels.nearby)}>
           {(["all", "requests", "offers"] as const).map(filter => <button type="button" key={filter} aria-pressed={nearbyFilter === filter}
             onClick={() => setNearbyFilter(filter)}>{t(copy[filter])}</button>)}
@@ -260,9 +273,9 @@ export default function Marketplace({ section }: { section: View }) {
       break;
     case "roles":
       body = <><p className="mp-note">{t(copy.roleNote)}</p><div className="mp-rows">
-        {roles.map(role => <a className="mp-row mp-panel" key={role.name[1]} href={href(role.section)}>
+        {roles.map(role => <Link prefetch={false} className="mp-row mp-panel" key={role.name[1]} href={href(role.section)}>
           <span className="mp-icon"><Icon name={role.icon} /></span><span><strong>{t(role.name)}</strong><small>{t(role.description)}</small></span><Icon name="chev" />
-        </a>)}</div></>;
+        </Link>)}</div></>;
       break;
     default:
       body = <section className="mp-panel mp-empty mp-private" data-access={session}>
@@ -273,20 +286,21 @@ export default function Marketplace({ section }: { section: View }) {
   }
 
   return <div className="mp" lang={lang} dir={lang === "ar" ? "rtl" : "ltr"}>
+    <Suspense fallback={null}><RouteQuery onChange={applyQuery} /></Suspense>
     <header className="mp-header"><div>
       <details className="mp-menu"><summary aria-label={t(copy.menu)}><Icon name="menu" /></summary>
-        <nav><a href="/">{t(copy.back)}</a>{(["roles", "coverage", "nearby"] as const).map(view => <a href={href(view)} key={view}>{t(labels[view])}</a>)}</nav>
+        <nav><a href="/">{t(copy.back)}</a>{(["roles", "coverage", "nearby"] as const).map(view => <Link prefetch={false} href={href(view)} key={view}>{t(labels[view])}</Link>)}</nav>
       </details>
-      <a className="mp-brand" href={root}><Icon name="cart" /><span>صفقات <bdi>SAFAQAT</bdi></span></a>
-      <div className="mp-header-actions"><a href={href("cart")} aria-label={t(labels.cart)}><Icon name="cart" />{count > 0 && <span>{count}</span>}</a>
+      <Link prefetch={false} className="mp-brand" href={root}><Icon name="cart" /><span>صفقات <bdi>SAFAQAT</bdi></span></Link>
+      <div className="mp-header-actions"><Link prefetch={false} href={href("cart")} aria-label={t(labels.cart)}><Icon name="cart" />{count > 0 && <span>{count}</span>}</Link>
         <button type="button" onClick={changeLanguage} aria-label={lang === "ar" ? "English" : "العربية"}>{lang === "ar" ? "EN" : "ع"}</button></div>
     </div></header>
     <main className="mp-main">
-      <div className="mp-heading"><h1>{t(labels[section])}</h1>{section !== "dashboard" && <a href={root} aria-label={t(labels.dashboard)}><Icon name="home" /></a>}</div>
+      <div className="mp-heading"><h1>{t(labels[section])}</h1>{section !== "dashboard" && <Link prefetch={false} href={root} aria-label={t(labels.dashboard)}><Icon name="home" /></Link>}</div>
       {body}
       <span className="mp-sr" role="status">{announcement}</span>
     </main>
     <nav className="mp-nav" aria-label={t(copy.menu)}><div>{navigation.map(([view, icon]) =>
-      <a key={view} href={href(view)} aria-current={view === section ? "page" : undefined}><Icon name={icon} /><span>{t(labels[view])}</span></a>)}</div></nav>
+      <Link prefetch={false} key={view} href={href(view)} aria-current={view === section ? "page" : undefined}><Icon name={icon} /><span>{t(labels[view])}</span></Link>)}</div></nav>
   </div>;
 }

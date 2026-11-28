@@ -131,8 +131,16 @@ try {
   await select('.mp-quick a[href="/marketplace/categories/"]');
   await until('document.querySelectorAll(".mp-category-grid a").length === 8');
   await select('.mp-category-grid a[href$="category=food"]');
-  await until('document.querySelector(".mp-product-link") && document.querySelector(".mp-filter select").value === "food"');
+  await until('document.querySelector(".mp-product-link") && document.querySelector(".mp-selection-trigger").textContent.includes("مواد غذائية")');
   assert.equal(await evaluate('document.querySelectorAll(".mp-product").length'), 1);
+  await select(".mp-filters .mp-selection:first-child button");
+  await until('document.querySelector("[role=listbox] [aria-selected=true]")?.textContent.includes("مواد غذائية")');
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await until('!document.querySelector(".mp-selection-menu")');
+  await select(".mp-filters .mp-selection:nth-child(2) button");
+  await until('document.querySelectorAll(".mp-selection-menu [role=option]").length === 2');
+  await evaluate('document.querySelector(".mp-selection-menu [role=option]:last-child").click()');
+  await until('!document.querySelector(".mp-selection-menu")');
   await select(".mp-product-link");
   await until('document.querySelector(".mp-detail-info .mp-gold")');
   await select(".mp-detail-info .mp-gold");
