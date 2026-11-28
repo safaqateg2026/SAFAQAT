@@ -87,11 +87,11 @@ try {
     return result.result.value;
   }
   async function until(expression) {
-    for (let count = 0; count < 170; count++) {
+    for (let count = 0; count < 300; count++) {
       if (await evaluate("Boolean(" + expression + ")")) return;
       await wait(120);
     }
-    assert.fail(expression);
+    assert.fail(expression + " | " + await evaluate("JSON.stringify({url: location.href, ready: document.readyState, title: document.title})"));
   }
   async function open(path) {
     const before = await evaluate("performance.timeOrigin");
@@ -99,7 +99,12 @@ try {
     await until(`location.pathname === ${JSON.stringify(path)} && performance.timeOrigin !== ${before}`);
   }
   async function select(selector) {
-    await until(`document.querySelector(${JSON.stringify(selector)})`);
+    const element = `document.querySelector(${JSON.stringify(selector)})`;
+    await until(element);
+    if (await evaluate(`${element}.tagName === "BUTTON" && !${element}.matches(".safaqat-guest")`)) {
+      await until(`${element} && Object.keys(${element}).some(key =>
+        key.startsWith("__reactProps$") && typeof ${element}[key]?.onClick === "function")`);
+    }
     await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   }
   async function screenshot(file) {
@@ -112,7 +117,7 @@ try {
 
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await open("/");
-  await until('document.querySelector(".safaqat-guest") && document.readyState === "complete"');
+  await until('document.querySelector(".safaqat-guest") && document.readyState !== "loading"');
   await wait(4000);
   await screenshot("production-landing-mobile");
   await select(".safaqat-guest");
