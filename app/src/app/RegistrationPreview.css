@@ -255,6 +255,13 @@
   gap: .3rem;
 }
 
+.safaqat-registration button.registration-email-verified:disabled {
+  background: #14532d;
+  border-color: #22c55e;
+  color: #dcfce7;
+  opacity: 1;
+}
+
 .google-mark {
   width: 1.2rem;
   height: 1.2rem;

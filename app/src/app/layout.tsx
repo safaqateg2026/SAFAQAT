@@ -17,7 +17,10 @@ const startupEntryScript = `(() => {
   const [entry] = performance.getEntriesByType("navigation");
   const internal = entry?.type === "navigate" && document.referrer &&
     new URL(document.referrer).origin === location.origin;
-  if (location.pathname !== "/" || entry?.type === "back_forward" || internal) {
+  const params = new URLSearchParams(location.search);
+  const registration = location.origin === "https://safaqat-testing.pages.dev" &&
+    (["merchant", "supplier", "courier", "consumer"].includes(params.get("registration")) || params.has("google"));
+  if (location.pathname !== "/" || entry?.type === "back_forward" || internal || registration) {
     document.documentElement.setAttribute("data-safaqat-skip-startup", "");
   }
 })();`;

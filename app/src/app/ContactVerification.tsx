@@ -14,7 +14,7 @@ function GoogleMark() {
   return <svg aria-hidden="true" viewBox="0 0 48 48" className="google-mark"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.25 5.48-4.72 7.18l7.66 5.94c4.47-4.13 7.1-10.2 7.1-17.59z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.2A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.86l-7.66-5.94c-2.13 1.43-4.85 2.27-8.24 2.27-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>;
 }
 
-export function PhoneVerification({ language }: { language: Language }) {
+export function PhoneVerification({ language, focusMobile = false }: { language: Language; focusMobile?: boolean }) {
   const copy = registrationMessages[language];
   const ar = language === "ar";
 
@@ -30,9 +30,16 @@ export function PhoneVerification({ language }: { language: Language }) {
   const operation = useRef<AbortController | null>(null);
   const polling = useRef<AbortController | null>(null);
   const cancelling = useRef(false);
+  const mobileInput = useRef<HTMLInputElement>(null);
 
   const fullPhone = `+20${phone}`;
   const validPhone = /^1[0-9]{9}$/.test(phone);
+
+  useEffect(() => {
+    if (!focusMobile) return;
+    const frame = requestAnimationFrame(() => mobileInput.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [focusMobile]);
 
   useEffect(() => {
     return () => operation.current?.abort();
@@ -182,7 +189,7 @@ export function PhoneVerification({ language }: { language: Language }) {
     <div className="registration-phone-help-layout">
     <div className="registration-phone-row" dir="ltr">
       <span className="registration-country-code">+20</span>
-      <input type="tel" value={phone} required pattern="1[0-9]{9}" maxLength={24}
+      <input ref={mobileInput} type="tel" value={phone} required pattern="1[0-9]{9}" maxLength={24}
         autoComplete="tel-national" aria-label={copy.phone}
         disabled={phase === "starting" || phase === "waiting" || phase === "verified"}
         onChange={event => {
@@ -212,10 +219,11 @@ export function PhoneVerification({ language }: { language: Language }) {
   </section>;
 }
 
-export function GmailVerification({ language, optional = false, googleEnabled = false }: {
-  language: Language; optional?: boolean; googleEnabled?: boolean;
+export function GmailVerification({ language, optional = false, googleEnabled = false, verifiedEmail = "" }: {
+  language: Language; optional?: boolean; googleEnabled?: boolean; verifiedEmail?: string;
 }) {
   const copy = registrationMessages[language];
+  const verifiedLabel = language === "ar" ? "تم توثيق البريد الإلكتروني" : "Email verified";
   return <section className="registration-contact-section" aria-label={copy.gmailVerification}>
     {optional && <div style={{
       border: "1px solid rgba(235,190,80,.45)",
@@ -239,18 +247,24 @@ export function GmailVerification({ language, optional = false, googleEnabled = 
       </small>
     </div>}
     <div className="registration-gmail-row">
-      <button type={googleEnabled ? "submit" : "button"}
+      <button type={googleEnabled && !verifiedEmail ? "submit" : "button"}
         form={googleEnabled ? "safaqat-google-sign-in" : undefined}
-        className="registration-google-button" disabled={!googleEnabled}
-        aria-describedby={googleEnabled ? undefined : "gmail-unavailable"}>
+        className="registration-google-button" disabled={!googleEnabled || Boolean(verifiedEmail)}
+        aria-describedby={googleEnabled || verifiedEmail ? undefined : "gmail-unavailable"}>
         <GoogleMark />
         <span className="plate-visually-hidden">{language === "ar" ? "المتابعة باستخدام Google" : "Continue with Google"}</span>
       </button>
-      <input name="email" type="email" autoComplete="email" maxLength={254} data-email-optional={optional} dir="ltr" placeholder={copy.email}
-        aria-label={optional ? copy.optionalEmail : copy.email} />
-      <button type="button" disabled>{copy.verifyEmail}</button>
+      <input key={verifiedEmail ? "verified" : "editable"} name="email" type="email" autoComplete="email" maxLength={254}
+        data-email-optional={optional} dir="ltr" placeholder={copy.email} readOnly={Boolean(verifiedEmail)}
+        value={verifiedEmail || undefined} aria-label={optional ? copy.optionalEmail : copy.email} />
+      <button type="button" disabled className={verifiedEmail ? "registration-email-verified" : undefined}
+        aria-label={verifiedEmail ? verifiedLabel : undefined}>
+        {verifiedEmail ? <span aria-hidden="true">✓</span> : copy.verifyEmail}
+      </button>
       <ContextHelp label={copy.help} text={copy.emailVerificationHelp} />
     </div>
-    <p id="gmail-unavailable" className="registration-integration-status" role="note">{copy.emailVerificationUnavailable}</p>
+    <p id="gmail-unavailable" className="registration-integration-status" role={verifiedEmail ? "status" : "note"}>
+      {verifiedEmail ? verifiedLabel : copy.emailVerificationUnavailable}
+    </p>
   </section>;
 }

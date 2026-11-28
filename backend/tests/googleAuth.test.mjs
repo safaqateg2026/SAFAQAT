@@ -220,6 +220,63 @@ test("staging shows the linked user's verified Google email only with the active
   });
 });
 
+test("role-bound enrollment survives overlapping starts, refresh and navigation until expiry", async t => {
+  const { env, finish, sql } = setup(t);
+  env.PENDING_REGISTRATION_ENABLED = "false";
+  env.GOOGLE_PENDING_ENROLLMENT_ENABLED = "true";
+  const request = (path, headers = {}, method = "GET", time = now) => handleGoogleAuth(
+    new Request(route + path, { method, headers }),
+    env, { clock: () => time },
+  );
+  const begin = (role, proof, time) => request("/start?role=" + role, {
+    Origin: origin, "CF-Connecting-IP": "192.0.2.7", ...(proof && { Cookie: proof }),
+  }, "POST", time);
+
+  const starts = [await begin("courier"), await begin("supplier")];
+  const flows = starts.map(response => {
+    const url = new URL(response.headers.get("Location"), origin);
+    assert.equal(url.pathname, "/api/auth/google/authorize");
+    const state = url.searchParams.get("state");
+    const browserCookie = cookie(response, "__Host-safaqat_google_flow_" + state);
+    assert.ok(browserCookie);
+    assert.match(response.headers.getSetCookie()[0], /Secure; HttpOnly; SameSite=Lax/);
+    return { state, browserCookie, path: "/authorize?state=" + state };
+  });
+  assert.equal((await request(flows[0].path)).headers.get("Location"),
+    "/?google=failed&reason=browser_cookie");
+  assert.equal((await request(flows[0].path, { Cookie: flows[1].browserCookie })).headers.get("Location"),
+    "/?google=failed&reason=browser_cookie");
+  const both = flows.map(flow => flow.browserCookie).join("; ");
+  for (const flow of flows) {
+    const redirect = await request(flow.path, { Cookie: both });
+    flow.authorization = new URL(redirect.headers.get("Location"));
+    assert.equal(flow.authorization.origin, "https://accounts.google.com");
+    assert.equal(flow.authorization.searchParams.get("state"), flow.state);
+  }
+  const callback = await finish({ ...flows[0], browserCookie: both });
+  assert.equal(callback.headers.get("Location"), "/?registration=courier");
+  assert.equal(cookie(callback, "__Host-safaqat_session"), undefined);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber").get().n, 0);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber_session").get().n, 0);
+  assert.equal((await finish(flows[0], { onFetch: () => assert.fail("callback replay reached Google") }))
+    .headers.get("Location"), "/?google=failed&reason=flow_state");
+
+  const proof = cookie(callback, "__Host-safaqat_google_registration");
+  const status = () => request("/status", { Cookie: proof });
+  for (const refresh of [await status(), await status()]) {
+    assert.deepEqual(await refresh.json(), {
+      state: "pending_enrollment", email: "test@example.test", role: "courier",
+      expiresAt: now + 1800, expiresIn: 1800,
+    });
+  }
+  const reused = await begin("supplier", proof);
+  assert.equal(reused.headers.get("Location"), "/?registration=supplier");
+  assert.equal(reused.headers.get("Set-Cookie"), null);
+  assert.equal((await request("/status", { Cookie: proof }, "GET", now + 1800)).status, 401);
+  assert.match((await begin("supplier", proof, now + 1800)).headers.get("Location"), /^\/api\/auth\/google\/authorize\?/);
+  assert.equal((await begin("administrator")).status, 400);
+});
+
 test("new Google identity is linked atomically through normal phone-verified registration", async t => {
   const { start, finish, sql, database } = setup(t);
   seedAccount(sql, "active", false);

@@ -7,8 +7,8 @@ function cookie(cookieName, token, maxAge) {
   return `${cookieName}=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
 }
 
-export function googleFlowCookie(token, maxAge) {
-  return cookie(flowName, token, maxAge);
+export function googleFlowCookie(token, maxAge, state) {
+  return cookie(state ? flowName + "_" + state : flowName, token, maxAge);
 }
 
 export function googleRegistrationCookie(token, maxAge) {
@@ -22,8 +22,8 @@ function readCookie(request, cookieName) {
   return /^[a-f0-9]{64}$/.test(token) ? token : null;
 }
 
-export function readGoogleFlowCookie(request) {
-  return readCookie(request, flowName);
+export function readGoogleFlowCookie(request, state) {
+  return readCookie(request, state ? flowName + "_" + state : flowName);
 }
 
 export function readGoogleRegistrationCookie(request) {
