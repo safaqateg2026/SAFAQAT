@@ -20,9 +20,10 @@ export async function sendPhoneAuthorizationEmail(env, { email, phone, code, id 
       !/^\+201[0125][0-9]{8}$/.test(phone) || !/^[0-9]{6}$/.test(code) ||
       !/^[a-f0-9-]{36}$/.test(id)) return false;
 
+  // Workers returns redirects in manual mode. The status checks below reject them.
   const tokenResponse = await fetcher(tokenUrl, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(10000),
     body: new URLSearchParams({
       client_id: env.GMAIL_CLIENT_ID,
@@ -61,7 +62,7 @@ export async function sendPhoneAuthorizationEmail(env, { email, phone, code, id 
   const raw = base64Utf8(message).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const response = await fetcher(sendUrl, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(10000),
     headers: { Authorization: "Bearer " + token.access_token, "Content-Type": "application/json" },
     body: JSON.stringify({ raw }),

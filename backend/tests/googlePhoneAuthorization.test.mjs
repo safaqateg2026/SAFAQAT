@@ -21,17 +21,18 @@ async function setup(t) {
     PHONE_EMAIL_CODE_HMAC_SECRET: "12".repeat(32),
   };
   const sent = [];
-  let failDelivery = false;
+  let deliveryStatus = 200;
+  let refreshStatus = 200;
   let scope = "https://www.googleapis.com/auth/gmail.send";
   const fetcher = async (url, options) => {
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     if (url === "https://oauth2.googleapis.com/token") {
       assert.equal(options.body.get("grant_type"), "refresh_token");
       assert.equal(options.body.get("scope"), "https://www.googleapis.com/auth/gmail.send");
       assert.equal(options.body.get("client_id"), env.GMAIL_CLIENT_ID);
       assert.equal(options.body.get("client_secret"), env.GMAIL_CLIENT_SECRET);
       assert.equal(options.body.get("refresh_token"), env.GMAIL_REFRESH_TOKEN);
-      return Response.json({ token_type: "Bearer", access_token: "mock-token", scope });
+      return Response.json({ token_type: "Bearer", access_token: "mock-token", scope }, { status: refreshStatus });
     }
     assert.equal(url, "https://gmail.googleapis.com/gmail/v1/users/safaqat.eg2026%40gmail.com/messages/send");
     assert.equal(options.headers.Authorization, "Bearer mock-token");
@@ -42,7 +43,7 @@ async function setup(t) {
     const message = Buffer.from(encoded, "base64").toString();
     assert.match(message, /does not verify phone-number ownership/);
     sent.push(message.match(/: ([0-9]{6})/)[1]);
-    return Response.json({}, { status: failDelivery ? 422 : 200 });
+    return Response.json({}, { status: deliveryStatus });
   };
   async function proof(browser = "a", subject = "subject", email = "verified@example.test") {
     const token = browser.repeat(64);
@@ -62,7 +63,9 @@ async function setup(t) {
     }), env, { fetcher, clock: () => now },
   );
   return { sql, database, env, sent, call, proof, cookie, advance: seconds => { now += seconds; },
-    setScope: value => { scope = value; }, failDelivery: () => { failDelivery = true; } };
+    setScope: value => { scope = value; },
+    setRefreshStatus: value => { refreshStatus = value; },
+    failDelivery: () => { deliveryStatus = 422; } };
 }
 
 test("delivery fails closed and a verified recipient cannot be supplied by the client", async t => {
@@ -192,4 +195,11 @@ test("enforces the project-wide daily cap across recipients", async t => {
   assert.equal(limited.status, 429);
   assert.equal((await limited.json()).error, "email_daily_limit");
   assert.equal(sent.length, 1);
+});
+
+test("rejects an OAuth redirect before calling Gmail", async t => {
+  const { call, sent, setRefreshStatus } = await setup(t);
+  setRefreshStatus(307);
+  assert.equal((await call("start", { phone })).status, 503);
+  assert.deepEqual(sent, []);
 });
