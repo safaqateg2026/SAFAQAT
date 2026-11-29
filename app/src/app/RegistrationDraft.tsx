@@ -5,7 +5,7 @@ import type { RegistrationRole } from "./RegistrationPreview";
 
 const url = "/api/auth/google/phone/draft";
 const names = new Set(["fullName", "businessName", "activityCode", "premisesAddress", "address",
-  "governorateCode", "districtCode", "vehicleType", "consumerBirthDate", "latitude", "longitude", "draftPhone"]);
+  "governorateCode", "districtCode", "vehicleType", "consumerBirthDate", "latitude", "longitude", "draftPhone", "basicConfirmed"]);
 
 export type Draft = { role: RegistrationRole; fields: Record<string, string>; step: number; revision: number; scope: string };
 
@@ -52,6 +52,7 @@ export default function RegistrationDraft({ role, language, children }: {
     let closed = false;
     let failed = false;
     let conflict = false;
+    let confirming = false;
     const snapshot = () => {
       const fields: Record<string, string> = {};
       for (const field of Array.from(form.elements)) {
@@ -64,7 +65,7 @@ export default function RegistrationDraft({ role, language, children }: {
 
     async function flush() {
       window.clearTimeout(timer);
-      if (closed || saving || conflict || !pending || pending === sent) return;
+      if (closed || saving || confirming || conflict || !pending || pending === sent) return;
       const value = pending;
       saving = true;
       failed = false;
@@ -109,6 +110,66 @@ export default function RegistrationDraft({ role, language, children }: {
       else if (pending !== sent) void flush();
     }
 
+    async function confirm(event: Event) {
+      event.preventDefault();
+      const { done } = (event as CustomEvent<{
+        done: (ok: boolean) => void
+      }>).detail;
+
+      if (closed || confirming || conflict) {
+        done(false);
+        return;
+      }
+
+      confirming = true;
+      window.clearTimeout(timer);
+      let ok = false;
+
+      try {
+        for (let i = 0; saving && i < 100; i++) {
+          await new Promise(resolve => window.setTimeout(resolve, 100));
+        }
+        if (closed || saving || conflict) return;
+
+        const data = JSON.parse(snapshot());
+        data.fields.basicConfirmed = "1";
+        data.step = 4;
+        const value = JSON.stringify(data);
+
+        const response = await fetch(url, {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...data, revision: revision.value, scope
+          })
+        });
+
+        if (response.status === 409) {
+          conflict = true;
+          setStatus("conflict");
+          return;
+        }
+        if (!response.ok) return;
+
+        const saved = await response.json();
+        revision.value = saved.revision;
+        if (saved.step !== 4) return;
+
+        sent = value;
+        pending = value;
+        ok = true;
+        setStatus("saved");
+      } catch {
+        setStatus("offline");
+      } finally {
+        confirming = false;
+        done(ok);
+      }
+    }
+
+    form.addEventListener("safaqat-confirm-basics", confirm);
+
     const observer = new MutationObserver(records => {
       if (records.some(({ target }) => target instanceof HTMLInputElement && names.has(target.name))) change();
     });
@@ -123,6 +184,7 @@ export default function RegistrationDraft({ role, language, children }: {
       closed = true;
       window.clearTimeout(timer);
       observer.disconnect();
+      form.removeEventListener("safaqat-confirm-basics", confirm);
       form.removeEventListener("input", change);
       form.removeEventListener("toggle", transition, true);
       window.removeEventListener("online", flush);

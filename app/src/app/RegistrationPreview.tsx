@@ -66,16 +66,64 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const policies = [copy.terms, copy.privacy, copy.commission];
   const applicablePolicies = [...policies, ...(!courier ? [copy.sales] : []), ...(courier || consumer ? [copy.deliveryPolicy] : [])];
 
+  const [basicSaved, setBasicSaved] = useState(
+    fields?.basicConfirmed === "1"
+  );
+  const [basicSaving, setBasicSaving] = useState(false);
+  const [basicStatus, setBasicStatus] = useState("");
+  const hasBasics = consumer || role === "merchant";
   const emailReady = Boolean(verifiedEmail);
   const phoneReady = googleEnabled && !googlePending;
-  const activeStep = !emailReady ? 1 : !phoneReady ? 2 : Math.max(3, draft?.step ?? 3);
+  const activeStep = !emailReady ? 1 : !phoneReady ? 2 :
+    hasBasics && !basicSaved ? 3 :
+    Math.max(hasBasics ? 4 : 3, draft?.step ?? 3);
+  const verifiedSteps = Number(emailReady) + Number(phoneReady) +
+    Number(phoneReady && hasBasics && basicSaved);
+
+  function confirmBasics(event: React.MouseEvent<HTMLButtonElement>) {
+    const section = event.currentTarget.closest("fieldset");
+    const birth = section?.querySelector<HTMLInputElement>(
+      'input[name="consumerBirthDate"]'
+    );
+    if (!name.trim() || !birth?.value) {
+      setBasicStatus(ar
+        ? "استكمل الاسم وتاريخ الميلاد الصحيح أولًا."
+        : "Complete your name and valid date of birth first.");
+      return;
+    }
+    if (!draft || !phoneReady || basicSaving) return;
+
+    setBasicSaving(true);
+    setBasicStatus("");
+    const form = event.currentTarget.closest("form");
+    const handled = form?.dispatchEvent(new CustomEvent(
+      "safaqat-confirm-basics", {
+        cancelable: true,
+        detail: {
+          done: (ok: boolean) => {
+            setBasicSaving(false);
+            setBasicSaved(ok);
+            setBasicStatus(ok ? "" : ar
+              ? "تعذر حفظ البيانات. أعد المحاولة."
+              : "Could not save your information. Please retry.");
+          }
+        }
+      }
+    ));
+    if (handled !== false) {
+      setBasicSaving(false);
+      setBasicStatus(ar
+        ? "خدمة حفظ البيانات غير متاحة."
+        : "Draft storage is unavailable.");
+    }
+  }
   const addressStep = business || courier ? 5 : 4;
   const finalStep = addressStep + (business ? 2 : 1);
   const emailLabel = ar ? "توثيق البريد الإلكتروني" : "Email verification";
   const phoneLabel = ar ? "تفويض رقم الهاتف عبر البريد الإلكتروني" : "Email authorization for mobile number";
   const step = (index: number, title: string, content: React.ReactNode) => (
-    <RegistrationStep key={index} enabled={googleEnabled} index={index} title={title} activeStep={activeStep} restoreStep={draft?.step} verifiedCount={Number(emailReady) + Number(phoneReady)}
-      language={language} icon={index === 1 ? "email" : index === 2 ? "phone" : index === 3 ? "identity" : index === addressStep ? "location" : index === finalStep ? "review" : "business"} locked={(index === 2 && !emailReady) || (index >= 3 && googlePending)}>{content}</RegistrationStep>
+    <RegistrationStep key={index} enabled={googleEnabled} index={index} title={title} activeStep={activeStep} restoreStep={activeStep} verifiedCount={verifiedSteps}
+      language={language} icon={index === 1 ? "email" : index === 2 ? "phone" : index === 3 ? "identity" : index === addressStep ? "location" : index === finalStep ? "review" : "business"} locked={(index === 2 && !emailReady) || (index >= 3 && googlePending) || (hasBasics && index > 3 && !basicSaved)}>{content}</RegistrationStep>
   );
 
   return (
@@ -92,10 +140,10 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         <h3 className="registration-journey-heading"><JourneyIcon name="review" />{ar ? "خطوات استكمال التسجيل" : "Registration steps"}</h3>
         <div className="registration-journey-progress">
           <div className="registration-progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={finalStep}
-            aria-valuenow={Number(emailReady) + Number(phoneReady)} aria-label={ar ? "خطوات مكتملة" : "Completed steps"}>
-            <i style={{ inlineSize: `${100 * (Number(emailReady) + Number(phoneReady)) / finalStep}%` }} />
+            aria-valuenow={verifiedSteps} aria-label={ar ? "خطوات مكتملة" : "Completed steps"}>
+            <i style={{ inlineSize: `${100 * verifiedSteps / finalStep}%` }} />
           </div>
-          <span>{ar ? `${Number(emailReady) + Number(phoneReady)} من ${finalStep}` : `${Number(emailReady) + Number(phoneReady)} of ${finalStep}`}</span>
+          <span>{ar ? `${verifiedSteps} من ${finalStep}` : `${verifiedSteps} of ${finalStep}`}</span>
         </div>
       </>}
       {step(1, emailLabel, <fieldset className="registration-section registration-gmail-section">
@@ -113,11 +161,25 @@ export default function RegistrationPreview({ role, language, initialVehicleType
       </fieldset>)}
 
       {step(3, consumer || role === "merchant" ? copy.basics : copy.personalVerification, consumer || role === "merchant" ? <>
-        <fieldset className="registration-section registration-basic-section">
+        <fieldset className="registration-section registration-basic-section"
+          disabled={basicSaving}
+          onInput={() => setBasicSaved(false)}>
           <legend>{copy.basics}</legend>
           <label>{copy.name}<input name="fullName" required maxLength={150} value={name} onChange={event => setName(event.target.value)} /></label>
-          <BirthDateFields language={language} initialDate={fields?.consumerBirthDate} />
+          <BirthDateFields language={language}
+            initialDate={fields?.consumerBirthDate}
+            onDateChange={() => setBasicSaved(false)} />
           {consumer && <OptionalImagePicker language={language} label={copy.addImage} name="consumerProfileImage" />}
+          <input type="hidden" name="basicConfirmed"
+            value={basicSaved ? "1" : ""} />
+          <button type="button" className="registration-confirm-basics"
+            disabled={!draft || !phoneReady || basicSaving || basicSaved}
+            onClick={confirmBasics}>
+            {basicSaved ? (ar ? "✓ تم حفظ البيانات" : "✓ Information saved")
+              : basicSaving ? (ar ? "جارٍ الحفظ…" : "Saving…")
+              : (ar ? "تأكيد البيانات" : "Confirm information")}
+          </button>
+          {basicStatus && <p role="status">{basicStatus}</p>}
         </fieldset>
       </> : identity ? <fieldset className="registration-section registration-identity-section">
         <legend>{copy.personalVerification}</legend>

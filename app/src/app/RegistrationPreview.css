@@ -799,3 +799,15 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+
+.safaqat-registration button.registration-confirm-basics {
+  min-height: 46px;
+  width: 100%;
+  background: linear-gradient(135deg, #ffe08a, #d6a63e);
+  color: #260631;
+  font-weight: 800;
+  border: 1px solid #ffdf62;
+}
+.safaqat-registration button.registration-confirm-basics:disabled {
+  opacity: .75;
+}

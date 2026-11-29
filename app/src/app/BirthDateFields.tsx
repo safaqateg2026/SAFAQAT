@@ -6,7 +6,7 @@ import SelectionList from "./SelectionList";
 import ContextHelp from "./ContextHelp";
 import { getDaysInMonth, isValidConsumerDate, getEgyptToday, getLatestBirthYear } from "../../../shared/registrationRules.mjs";
 
-export default function BirthDateFields({ language, initialDate }: { language: Language; initialDate?: string }) {
+export default function BirthDateFields({ language, initialDate, onDateChange }: { language: Language; initialDate?: string; onDateChange?: () => void }) {
   const copy = registrationMessages[language];
   const [year, setYear] = useState(Number(initialDate?.split("-")[0]) || 0);
   const [month, setMonth] = useState(Number(initialDate?.split("-")[1]) || 0);
@@ -19,16 +19,18 @@ export default function BirthDateFields({ language, initialDate }: { language: L
   const valid = isValidConsumerDate(year, month, day, today);
   const days = numbers(1, getDaysInMonth(year, month));
   function changeMonth(value: string) {
+    onDateChange?.();
     const next = Number(value); setMonth(next);
     if (day > getDaysInMonth(year, next)) { setDay(0); setDateMessage(copy.invalidDateReset); }
   }
   function changeYear(value: string) {
+    onDateChange?.();
     const next = Number(value); setYear(next);
     if (day > getDaysInMonth(next, month)) { setDay(0); setDateMessage(copy.invalidDateReset); }
   }
   return <div className="registration-birth" role="group" aria-label={copy.birth}>
     <SelectionList label={copy.day} value={day ? String(day) : ""} options={days.map(value => ({ value: String(value), label: String(value) }))}
-      onChange={value => { setDay(Number(value)); setDateMessage(""); }} language={language} placeholder={copy.select} required />
+      onChange={value => { onDateChange?.(); setDay(Number(value)); setDateMessage(""); }} language={language} placeholder={copy.select} required />
     <SelectionList label={copy.month} value={month ? String(month) : ""} options={months.map(value => ({ value: String(value), label: String(value) }))}
       onChange={changeMonth} language={language} placeholder={copy.select} required />
     <SelectionList searchable label={copy.year} value={year ? String(year) : ""} options={years.map(value => ({ value: String(value), label: String(value) }))}

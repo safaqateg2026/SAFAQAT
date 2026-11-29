@@ -1,13 +1,15 @@
+import { isEligibleBirthDate } from "../shared/registrationRules.mjs";
+
 const fieldLimits = {
   fullName: 150, businessName: 150, activityCode: 80, premisesAddress: 300,
   address: 300, governorateCode: 20, districtCode: 100, vehicleType: 15,
-  consumerBirthDate: 10, latitude: 30, longitude: 30, draftPhone: 10,
+  consumerBirthDate: 10, basicConfirmed: 1, latitude: 30, longitude: 30, draftPhone: 10,
 };
 
 function allowedFields(role) {
   return Object.keys(fieldLimits).filter(key => {
     if (["businessName", "activityCode", "premisesAddress"].includes(key)) return ["merchant", "supplier"].includes(role);
-    if (["fullName", "consumerBirthDate"].includes(key)) return ["consumer", "merchant"].includes(role);
+    if (["fullName", "consumerBirthDate", "basicConfirmed"].includes(key)) return ["consumer", "merchant"].includes(role);
     if (key === "vehicleType") return role === "courier";
     return true;
   });
@@ -37,6 +39,21 @@ export async function registrationDraft(db, proof, method, input, now) {
     if (key === "draftPhone" && !/^[0-9]{0,10}$/.test(value)) return { error: "invalid_draft" };
     fields[key] = value;
   }
+  if (fields.basicConfirmed) {
+    if (fields.basicConfirmed !== "1" ||
+        !proof.email_authorized_phone ||
+        !fields.fullName?.trim() ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(fields.consumerBirthDate || "")) {
+      return { error: "invalid_draft" };
+    }
+    const [year, month, day] =
+      fields.consumerBirthDate.split("-").map(Number);
+    if (!isEligibleBirthDate(
+      role === "merchant" ? "retailer" : "consumer",
+      year, month, day
+    )) return { error: "invalid_draft" };
+  }
+
   const step = Math.min(input.step, proof.email_authorized_phone ? maximumStep : 2);
   const row = await db.prepare(`
     INSERT INTO subscriber_registration_draft(subject, email, role, fields, step, revision, updated_at)
