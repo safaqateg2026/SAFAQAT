@@ -1,8 +1,6 @@
 "use client";
 import businessActivities from "../../../shared/businessActivities.json";
-import { useCallback, useRef, useState } from "react";
-import { buildConsumerRegistration } from "../../../shared/consumerRegistrationForm.mjs";
-import { submitRegistration } from "../../../shared/registrationClient.mjs";
+import { useCallback, useState } from "react";
 import type { Language } from "./landingMessages";
 import { registrationMessages } from "./registrationMessages";
 import BirthDateFields from "./BirthDateFields";
@@ -39,12 +37,6 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const fields = draft?.fields;
   const [name, setName] = useState(fields?.fullName ?? "");
   const [businessName, setBusinessName] = useState(fields?.businessName ?? "");
-  const [checked, setChecked] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [submissionStatus, setSubmissionStatus] = useState("");
-  const submissionLock = useRef(false);
-  const registrationEnabled = false;
-  const approvedPolicyVersions: Record<string, string> = {};
   const business = role === "merchant" || role === "supplier";
   const courier = role === "courier";
   const consumer = role === "consumer";
@@ -94,59 +86,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
           if (details) details.open = true;
         }
       }}
-      onInput={() => {
-        setChecked(false);
-        setSubmissionStatus("");
-      }}
-      onSubmit={async event => {
-        event.preventDefault();
-        if (googlePending) return;
-
-        if (!registrationEnabled || !consumer) {
-          setChecked(true);
-          return;
-        }
-
-        if (submissionLock.current) return;
-
-        const input = buildConsumerRegistration(
-          new FormData(event.currentTarget),
-          language,
-          approvedPolicyVersions
-        );
-
-        if (!input) {
-          setSubmissionStatus(language === "ar"
-            ? "يرجى استكمال البيانات وتأكيد الموقع والسياسات."
-            : "Complete the required fields, location and policies.");
-          return;
-        }
-
-        submissionLock.current = true;
-        setSubmitting(true);
-        setSubmissionStatus("");
-
-        try {
-          const result = await submitRegistration(input, {
-            enabled: registrationEnabled
-          });
-
-          setSubmissionStatus(result.saved
-            ? (language === "ar"
-              ? "تم حفظ البيانات، ولم يتم تفعيل الحساب بعد."
-              : "Details saved. Account not activated.")
-            : (language === "ar"
-              ? "تعذر حفظ البيانات. حاول مرة أخرى."
-              : "Unable to save details. Please retry."));
-        } catch {
-          setSubmissionStatus(language === "ar"
-            ? "تعذر الاتصال بالخادم."
-            : "Unable to contact the server.");
-        } finally {
-          submissionLock.current = false;
-          setSubmitting(false);
-        }
-      }}>
+      onSubmit={event => event.preventDefault()}>
       {googleEnabled && <>
         <MembershipCard language={language} role={copy.title[role]} name={businessName.trim() || name.trim()} />
         <h3 className="registration-journey-heading"><JourneyIcon name="review" />{ar ? "خطوات استكمال التسجيل" : "Registration steps"}</h3>
@@ -241,8 +181,6 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         <p>{copy.policyHint}</p>
       </fieldset>
       <p className="registration-preview-warning" role="note">{copy.preview}</p>
-      <button type="submit" disabled={submitting || googlePending}>{copy.validate}</button>
-      <p role="status">{submissionStatus || (checked ? copy.previewValidationOnly : "")}</p>
       </>)}
     </form>
   );
