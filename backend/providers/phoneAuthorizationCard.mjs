@@ -24,15 +24,17 @@ export function phoneAuthorizationCard(code, linkToken) {
 <div style="background-color:#24082b;margin:0;padding:0">
 <table role="presentation" dir="ltr" align="center" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#24082b" style="width:100%;max-width:640px;table-layout:fixed;border-collapse:collapse;border-spacing:0;margin:0 auto">
 <colgroup><col width="28.45%"><col width="45.55%"><col width="26%"></colgroup>
-<tr><td colspan="3">${artwork("top", "صفقات | SAFAQAT verification code")}</td></tr>
+<tr><td colspan="3">${artwork("top-unframed", "صفقات | SAFAQAT verification code")}</td></tr>
 <tr>
-<td width="28.45%" style="width:28.45%">${artwork("left")}</td>
-<td width="45.55%" align="center" valign="middle" bgcolor="#24082b" background="${imageRoot}code-background.jpg" style="width:45.55%;background-color:#24082b;background-image:url('${imageRoot}code-background.jpg');background-size:100% 100%;background-repeat:no-repeat">
+<td width="28.45%" style="width:28.45%">${artwork("left-shield")}</td>
+<td width="45.55%" align="center" valign="middle" bgcolor="#24082b" style="width:45.55%;background-color:#24082b">
+<span style="display:block;margin:0 3px;border:2px solid #ffcc52;border-radius:16px;padding:8px 0;background:#391045;text-align:center">
 <span class="safaqat-code" dir="ltr" style="color:#ffdb49;font:900 52px/1 Arial,sans-serif;white-space:nowrap;text-shadow:0 2px 3px #150523">${code}</span>
+</span>
 </td>
 <td width="26%" align="center" valign="middle" bgcolor="#24082b" style="width:26%;background:#24082b;padding:0">${link}</td>
 </tr>
-<tr><td colspan="3">${artwork("bottom")}</td></tr>
+<tr><td colspan="3">${artwork("bottom-unframed")}</td></tr>
 </table>
 </div>
 </body>
