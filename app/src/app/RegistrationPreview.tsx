@@ -16,6 +16,8 @@ import { PhoneVerification, GmailVerification } from "./ContactVerification";
 import ContextHelp from "./ContextHelp";
 import EmailPhoneAuthorization from "./EmailPhoneAuthorization";
 import "./RegistrationPreview.css";
+import RegistrationStep from "./RegistrationStep";
+import "./RegistrationJourney.css";
 
 export type RegistrationRole = keyof typeof registrationMessages.ar.title;
 
@@ -32,6 +34,9 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   canRestartEnrollment?: boolean;
 }) {
   const copy = registrationMessages[language];
+  const ar = language === "ar";
+  const [name, setName] = useState("");
+  const [businessName, setBusinessName] = useState("");
   const [checked, setChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submissionStatus, setSubmissionStatus] = useState("");
@@ -66,8 +71,27 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const policies = [copy.terms, copy.privacy, copy.commission];
   const applicablePolicies = [...policies, ...(!courier ? [copy.sales] : []), ...(courier || consumer ? [copy.deliveryPolicy] : [])];
 
+  const emailReady = Boolean(verifiedEmail);
+  const phoneReady = googleEnabled && !googlePending;
+  const activeStep = !emailReady ? 1 : !phoneReady ? 2 : 3;
+  const addressStep = business || courier ? 5 : 4;
+  const finalStep = addressStep + 1;
+  const pending = ar ? "قيد التسجيل" : "Pending registration";
+  const emailLabel = ar ? "توثيق البريد الإلكتروني" : "Email verification";
+  const phoneLabel = ar ? "تفويض رقم الهاتف عبر البريد الإلكتروني" : "Email authorization for mobile number";
+  const step = (index: number, title: string, content: React.ReactNode) => (
+    <RegistrationStep key={index} enabled={googleEnabled} index={index} title={title} activeStep={activeStep}
+      language={language} locked={index >= 3 && googlePending}>{content}</RegistrationStep>
+  );
+
   return (
     <form className="safaqat-registration" method="dialog" autoComplete="off" dir={language === "ar" ? "rtl" : "ltr"}
+      onInvalid={event => {
+        if (event.target instanceof HTMLElement) {
+          const details = event.target.closest("details");
+          if (details) details.open = true;
+        }
+      }}
       onInput={() => {
         setChecked(false);
         setSubmissionStatus("");
@@ -121,24 +145,41 @@ export default function RegistrationPreview({ role, language, initialVehicleType
           setSubmitting(false);
         }
       }}>
-      <fieldset className="registration-section registration-gmail-section">
+      {googleEnabled && <>
+        <section className="registration-membership-card" aria-label={ar ? "بطاقة العضوية" : "Membership card"}>
+          <div className="registration-membership-brand"><span lang="ar">صفقات</span><span lang="en">Safaqat</span></div>
+          <strong>{copy.title[role]}</strong>
+          <dl>
+            <dt>{copy.name}</dt><dd><bdi>{businessName.trim() || name.trim() || pending}</bdi></dd>
+            <dt>{ar ? "رقم العضوية" : "Membership number"}</dt><dd>{pending}</dd>
+            <dt>{ar ? "تاريخ الاشتراك" : "Joining date"}</dt><dd>{pending}</dd>
+            <dt>{ar ? "نوع العضوية" : "Membership tier"}</dt><dd>{pending}</dd>
+          </dl>
+        </section>
+        <h3>{ar ? "خطوات استكمال التسجيل" : "Registration steps"}</h3>
+        <div className="registration-journey-progress">
+          <progress value={activeStep - 1} max={finalStep} aria-label={ar ? "خطوات مكتملة" : "Completed steps"} />
+          <span>{ar ? `${activeStep - 1} من ${finalStep}` : `${activeStep - 1} of ${finalStep}`}</span>
+        </div>
+      </>}
+      {step(1, emailLabel, <fieldset className="registration-section registration-gmail-section">
         <legend>{googleEnabled ? (language === "ar" ? "توثيق البريد الإلكتروني (مطلوب)" : "Email verification (required)") : copy.gmailVerification}</legend>
         <GmailVerification language={language} optional={!googleEnabled} googleEnabled={googleEnabled}
           verifiedEmail={verifiedEmail} canRestartEnrollment={canRestartEnrollment} />
-      </fieldset>
-      <fieldset className="registration-section registration-phone-section">
+      </fieldset>)}
+      {step(2, phoneLabel, <fieldset className="registration-section registration-phone-section">
         <legend>{googleEnabled
           ? (language === "ar" ? "تفويض رقم الهاتف عبر البريد الإلكتروني" : "Email authorization for mobile number")
           : copy.phoneVerification}</legend>
         {googleEnabled ? <EmailPhoneAuthorization key={verifiedEmail} language={language} verified={Boolean(verifiedEmail)}
             onAuthorized={onPhoneAuthorized} />
           : <PhoneVerification language={language} />}
-      </fieldset>
+      </fieldset>)}
 
-      {consumer || role === "merchant" ? <>
+      {step(3, consumer || role === "merchant" ? copy.basics : copy.personalVerification, consumer || role === "merchant" ? <>
         <fieldset className="registration-section registration-basic-section">
           <legend>{copy.basics}</legend>
-          <label>{copy.name}<input name="fullName" required maxLength={150} /></label>
+          <label>{copy.name}<input name="fullName" required maxLength={150} value={name} onChange={event => setName(event.target.value)} /></label>
           <BirthDateFields language={language} />
           {consumer && <OptionalImagePicker language={language} label={copy.addImage} name="consumerProfileImage" />}
         </fieldset>
@@ -147,11 +188,11 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         <RegistrationCamera language={language} items={cameraItems} />
         <VerificationDossier role={role} language={language} vehicleType="" section="identity"
           afterBirth={courier ? <OptionalImagePicker language={language} label={copy.addImage} name="courierProfileImage" /> : undefined} />
-      </fieldset>}
+      </fieldset>)}
 
-      {business && <fieldset className="registration-section registration-business-section">
+      {business && step(4, copy.business, <fieldset className="registration-section registration-business-section">
         <legend>{copy.business}</legend>
-        <label>{copy.businessName}<input name="businessName" required maxLength={150} /></label>
+        <label>{copy.businessName}<input name="businessName" required maxLength={150} value={businessName} onChange={event => setBusinessName(event.target.value)} /></label>
         <SelectionList label={copy.businessType} value={businessType} options={businessTypes.map(item => ({ value: item.id, label: item[language] }))}
           onChange={setBusinessType} language={language} placeholder={copy.select} required />
         <input type="hidden" name="activityCode" value={businessType} />
@@ -166,9 +207,9 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         </div>
         <OptionalImagePicker language={language} label={copy.businessLogo} name="businessLogo"
           defaultImage="/images/safaqat-default-business-logo.jpg" />
-      </fieldset>}
+      </fieldset>)}
 
-      {courier && <fieldset className="registration-section registration-vehicle-section">
+      {courier && step(4, copy.vehicleVerification, <fieldset className="registration-section registration-vehicle-section">
         <legend>{copy.vehicleVerification}</legend>
         <SelectionList id="courier-vehicle" label={copy.vehicle} value={vehicleType} options={vehicleTypes(language)}
           onChange={value => setVehicleType(value)} language={language} placeholder={copy.select} required />
@@ -188,10 +229,13 @@ export default function RegistrationPreview({ role, language, initialVehicleType
             section="vehicle"
           />
         </>}
-      </fieldset>}
+      </fieldset>)}
 
+      {step(addressStep, copy.coverage, <>
       <RegistrationLocation language={language} />
       {!consumer && <div className="registration-coverage"><strong>{copy.coverage}</strong><p>{copy.coverageHint}</p></div>}
+      </>)}
+      {step(finalStep, copy.policies, <>
       <fieldset className="registration-section registration-policies-section">
         <legend>{copy.policies}</legend>
         <ul>{applicablePolicies.map(policy => <li key={policy}>{policy}</li>)}</ul>
@@ -200,6 +244,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
       <p className="registration-preview-warning" role="note">{copy.preview}</p>
       <button type="submit" disabled={submitting || googlePending}>{copy.validate}</button>
       <p role="status">{submissionStatus || (checked ? copy.previewValidationOnly : "")}</p>
+      </>)}
     </form>
   );
 }

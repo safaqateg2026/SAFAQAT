@@ -37,3 +37,7 @@
   background: #420f56;
   font-size: 1.35rem;
 }
+
+.safaqat-dialog .safaqat-scroll-viewport {
+  max-block-size: min(62dvh, 49rem);
+}

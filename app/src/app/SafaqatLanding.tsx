@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePwaInstall, type InstallNotice } from "./usePwaInstall";
 import { landingMessages, type Language } from "./landingMessages";
 import { useStandaloneRootBack } from "./useStandaloneRootBack";
+import ScrollProgressRegion from "./ScrollProgressRegion";
 import RegistrationPreview, { type RegistrationRole } from "./RegistrationPreview";
 import { registrationMessages } from "./registrationMessages";
 import "./SafaqatLanding.css";
@@ -436,10 +437,14 @@ export default function SafaqatLanding() {
             </p>
           )}
           {dialog?.registration && embeddedAndroid && <p>{googleCopy.browser}</p>}
-          {dialog?.registration && <RegistrationPreview key={dialog.registration} role={dialog.registration} language={language}
+          {dialog?.registration && <ScrollProgressRegion
+            scrollLabel={registrationMessages[language].title[dialog.registration]}
+            topLabel={language === "ar" ? "العودة إلى الأعلى" : "Back to top"}>
+            <RegistrationPreview key={dialog.registration} role={dialog.registration} language={language}
             googleEnabled={googleEnabled}
             canRestartEnrollment={canRestartEnrollment}
-            verifiedEmail={typeof googleStatus === "object" ? googleStatus.email : undefined} />}
+            verifiedEmail={typeof googleStatus === "object" ? googleStatus.email : undefined} />
+          </ScrollProgressRegion>}
           {dialog?.shareUrl && (
             <input className="safaqat-share-link" aria-label={messages.shareLink} dir="ltr" readOnly value={dialog.shareUrl} onFocus={event => event.currentTarget.select()} />
           )}
