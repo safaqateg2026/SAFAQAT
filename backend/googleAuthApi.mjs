@@ -57,7 +57,11 @@ async function start(request, env, now, redirectUri) {
     return response(400, { error: "invalid_request" });
   }
   const pending = !mode && role && await pendingProof(request, env, now);
-  if (pending && pending.registration_role === role) {
+  if (pending) {
+    if (pending.registration_role !== role) {
+      await env.DB.batch([env.DB.prepare("UPDATE subscriber_google_flow SET draft_role = ?1 WHERE browser_digest = ?2 AND expires_at > ?3")
+        .bind(role, pending.browser_digest, now)]);
+    }
     return response(303, { location: registrationLocation(role) });
   }
   if (mode === "restart") {
@@ -306,12 +310,12 @@ async function enrollmentStatus(request, env, now) {
 async function pendingProof(request, env, now) {
   const token = readGoogleRegistrationCookie(request);
   const proof = token && await readGoogleProof(env.DB, token, now);
-  return proof && !proof.subscriber_id;
+  return proof && !proof.subscriber_id ? proof : null;
 }
 
 async function readGoogleProof(database, token, now) {
   return database.prepare(`
-    SELECT flow.verified_email, flow.expires_at, coalesce(flow.draft_role, flow.registration_role) AS registration_role, identity.subscriber_id
+    SELECT flow.browser_digest, flow.verified_email, flow.expires_at, coalesce(flow.draft_role, flow.registration_role) AS registration_role, identity.subscriber_id
     FROM subscriber_google_flow AS flow
     LEFT JOIN subscriber_google_identity AS identity ON identity.subject = flow.verified_subject
     WHERE flow.browser_digest = ?1 AND flow.expires_at > ?2

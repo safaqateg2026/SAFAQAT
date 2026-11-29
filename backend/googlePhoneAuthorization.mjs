@@ -78,8 +78,8 @@ async function progress(db, proof, now, deliveryReady) {
   const challenge = await db.prepare(`
     SELECT id, phone, attempts, resend_at, min(expires_at, resend_at + ?3) AS expires_at, sent_at
     FROM subscriber_email_phone_challenge
-    WHERE flow_digest = ?1 AND min(expires_at, resend_at + ?3) > ?2 AND consumed_at IS NULL
-  `).bind(proof.digest, now, expiresAfterResend).first();
+    WHERE flow_digest = ?1 AND challenge_role IS ?4 AND min(expires_at, resend_at + ?3) > ?2 AND consumed_at IS NULL
+  `).bind(proof.digest, now, expiresAfterResend, proof.registration_role).first();
   return {
     deliveryReady,
     authorizedPhone: proof.subscriber_id ? proof.contact_phone : proof.email_authorized_phone,
@@ -119,18 +119,18 @@ async function start(db, env, proof, key, subject, phone, now, fetcher, clock) {
     .bind(now)]);
   const row = await db.prepare(`
     INSERT INTO subscriber_email_phone_challenge
-      (subject_digest, id, flow_digest, subscriber_id, phone, code_digest, resend_at, expires_at, link_digest)
-    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10 WHERE EXISTS (
-      SELECT 1 FROM subscriber_google_flow WHERE browser_digest = ?3 AND expires_at > ?9
+      (subject_digest, id, flow_digest, subscriber_id, phone, code_digest, resend_at, expires_at, link_digest, challenge_role)
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10, ?11 WHERE EXISTS (
+      SELECT 1 FROM subscriber_google_flow WHERE browser_digest = ?3 AND expires_at > ?9 AND coalesce(draft_role, registration_role) IS ?11
     )
     ON CONFLICT (subject_digest) DO UPDATE SET id = excluded.id, flow_digest = excluded.flow_digest,
       subscriber_id = excluded.subscriber_id, phone = excluded.phone, code_digest = excluded.code_digest,
       resend_at = excluded.resend_at, expires_at = excluded.expires_at,
-      link_digest = excluded.link_digest, attempts = 0, sent_at = NULL, consumed_at = NULL
+      link_digest = excluded.link_digest, challenge_role = excluded.challenge_role, attempts = 0, sent_at = NULL, consumed_at = NULL
     WHERE subscriber_email_phone_challenge.resend_at <= ?9
     RETURNING id
   `).bind(subject, id, proof.digest, proof.subscriber_id, phone, digest, now + resendSeconds,
-    Math.min(now + codeLifetimeSeconds, proof.expires_at), now, linkDigest).first();
+    Math.min(now + codeLifetimeSeconds, proof.expires_at), now, linkDigest, proof.registration_role).first();
   if (!row) return json(429, { error: "resend_cooldown", retryAfter: resendSeconds });
 
   try {
@@ -149,8 +149,8 @@ async function confirm(db, proof, key, subject, input, now) {
   const link = input.token ? await sign(key, ["phone-email-link", input.token]) : null;
   const challenge = await db.prepare(`
     SELECT id, phone FROM subscriber_email_phone_challenge
-    WHERE subject_digest = ?1 AND flow_digest = ?3 AND (id = ?2 OR link_digest = ?4)
-  `).bind(subject, input.id ?? null, proof.digest, link).first();
+    WHERE subject_digest = ?1 AND flow_digest = ?3 AND challenge_role IS ?5 AND (id = ?2 OR link_digest = ?4)
+  `).bind(subject, input.id ?? null, proof.digest, link, proof.registration_role).first();
   if (!challenge) return json(422, { error: "code_invalid_or_expired" });
   const digest = link ?? await sign(key, ["phone-email-code", challenge.id, challenge.phone, input.code]);
   const updated = await db.prepare(`
@@ -158,7 +158,7 @@ async function confirm(db, proof, key, subject, input, now) {
       consumed_at = CASE WHEN (CASE WHEN ?9 THEN link_digest ELSE code_digest END) = ?5 THEN ?4 END
     WHERE subject_digest = ?1 AND id = ?2 AND flow_digest = ?3 AND min(expires_at, resend_at + ?8) > ?4
       AND sent_at IS NOT NULL AND consumed_at IS NULL AND attempts < 5
-      AND EXISTS (SELECT 1 FROM subscriber_google_flow WHERE browser_digest = ?3 AND expires_at > ?4)
+      AND EXISTS (SELECT 1 FROM subscriber_google_flow WHERE browser_digest = ?3 AND expires_at > ?4 AND coalesce(draft_role, registration_role) IS ?10)
       AND ((subscriber_id IS NULL AND NOT EXISTS (
         SELECT 1 FROM subscriber_google_identity WHERE subject = ?7
       )) OR EXISTS (
@@ -170,7 +170,7 @@ async function confirm(db, proof, key, subject, input, now) {
           AND session.expires_at > ?4 AND session.issued_at <= ?4
       ))
     RETURNING attempts, consumed_at
-  `).bind(subject, challenge.id, proof.digest, now, digest, proof.sessionDigest, proof.verified_subject, expiresAfterResend, link ? 1 : 0).first();
+  `).bind(subject, challenge.id, proof.digest, now, digest, proof.sessionDigest, proof.verified_subject, expiresAfterResend, link ? 1 : 0, proof.registration_role).first();
   if (updated?.consumed_at != null) return json(200, await progress(db, {
     ...proof, email_authorized_phone: challenge.phone, contact_phone: challenge.phone,
   }, now, true));
@@ -199,7 +199,7 @@ export async function handleGooglePhoneAuthorization(request, env, {
   const proof = await proofForRequest(request, env.DB, now);
   if (!proof) return json(401, { error: "google_verification_required" });
   if (action === "draft") {
-    const scope = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode("draft:" + proof.digest)));
+    const scope = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify(["draft", proof.digest, proof.registration_role]))));
     const draftScope = Array.from(scope, byte => byte.toString(16).padStart(2, "0")).join("");
     const result = await registrationDraft(env.DB, { ...proof, draftScope }, request.method, read ? null : await readBody(request, 4096), now);
     if (!result) return json(404, { error: "draft_unavailable" });
