@@ -1,6 +1,8 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- The production landing is a separate static export. */
 "use client";
 
+import MembershipUpgradePath from "./MembershipUpgradePath";
+
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -277,12 +279,16 @@ export default function Marketplace({ section, governorates }: { section: View; 
           <span className="mp-icon"><Icon name={role.icon} /></span><span><strong>{t(role.name)}</strong><small>{t(role.description)}</small></span><Icon name="chev" />
         </Link>)}</div></>;
       break;
-    default:
-      body = <section className="mp-panel mp-empty mp-private" data-access={session}>
+    default: {
+      const accessPanel = <section className="mp-panel mp-empty mp-private" data-access={session}>
         <Icon name={session === "active" ? navigation.find(([view]) => view === section)?.[1] ?? "box" : "lock"} />
         <p>{t(session === "loading" ? copy.session : session === "active" ? copy.empty : copy.private)}</p>
         {session === "guest" && <a className="mp-gold" href="/">{t(copy.signIn)}</a>}
       </section>;
+      body = section === "account" && session === "active"
+        ? <MembershipUpgradePath language={lang}>{accessPanel}</MembershipUpgradePath>
+        : accessPanel;
+    }
   }
 
   return <div className="mp" lang={lang} dir={lang === "ar" ? "rtl" : "ltr"}>

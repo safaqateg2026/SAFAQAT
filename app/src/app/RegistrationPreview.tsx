@@ -81,7 +81,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const phoneLabel = ar ? "تفويض رقم الهاتف عبر البريد الإلكتروني" : "Email authorization for mobile number";
   const step = (index: number, title: string, content: React.ReactNode) => (
     <RegistrationStep key={index} enabled={googleEnabled} index={index} title={title} activeStep={activeStep}
-      language={language} locked={index >= 3 && googlePending}>{content}</RegistrationStep>
+      language={language} locked={(index === 2 && !emailReady) || (index >= 3 && googlePending)}>{content}</RegistrationStep>
   );
 
   return (
