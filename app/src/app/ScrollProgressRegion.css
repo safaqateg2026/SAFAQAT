@@ -1,0 +1,39 @@
+.safaqat-scroll-viewport {
+  max-block-size: min(75dvh, 54rem);
+  overflow-y: auto;
+  overscroll-behavior-block: contain;
+}
+
+.safaqat-scroll-dock {
+  display: flex;
+  justify-content: flex-end;
+  min-height: 48px;
+  padding-block-end: env(safe-area-inset-bottom, 0px);
+}
+
+.safaqat-scroll-top {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 3px;
+  border: 0;
+  border-radius: 50%;
+  background: conic-gradient(#ffd366 var(--scroll-progress, 0%), #5c286d 0);
+  color: #ffd366;
+  cursor: pointer;
+}
+
+.safaqat-scroll-top[hidden] {
+  display: none;
+}
+
+.safaqat-scroll-top > span {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: #420f56;
+  font-size: 1.35rem;
+}

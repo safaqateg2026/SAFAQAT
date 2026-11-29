@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Language } from "../../landingMessages";
 import RegistrationPreview, { type RegistrationRole } from "../../RegistrationPreview";
 import "../../RegistrationPreview.css";
+import ScrollProgressRegion from "../../ScrollProgressRegion";
 
 export default function RegistrationAcceptanceFixture() {
   const [role, setRole] = useState<RegistrationRole>("courier");
@@ -23,6 +24,9 @@ export default function RegistrationAcceptanceFixture() {
         <option value="truck">Transport vehicle</option><option value="bicycle">Bicycle</option>
       </select></label>
     </div>
-    <RegistrationPreview key={`${role}-${language}-${vehicleType}`} role={role} language={language} initialVehicleType={vehicleType} />
+    <ScrollProgressRegion scrollLabel={language === "ar" ? "نموذج التسجيل" : "Registration form"}
+      topLabel={language === "ar" ? "العودة إلى الأعلى" : "Back to top"}>
+      <RegistrationPreview key={`${role}-${language}-${vehicleType}`} role={role} language={language} initialVehicleType={vehicleType} />
+    </ScrollProgressRegion>
   </main>;
 }

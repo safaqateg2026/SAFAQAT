@@ -150,6 +150,7 @@ export default {
       const handler = createAccountApi({
         database: env.DB,
         privateBucket: env.PRIVATE_BUCKET,
+        membershipEnabled: env.APP_ORIGIN === "https://safaqat-testing.pages.dev" && env.MEMBERSHIP_READ_ENABLED === "true",
         origin: env.APP_ORIGIN,
         clock: () => Math.floor(Date.now() / 1000)
       });

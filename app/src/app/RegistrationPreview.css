@@ -678,3 +678,31 @@
 .registration-phone-help-layout > :last-child {
   direction: rtl;
 }
+
+.registration-otp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .5rem;
+  align-items: center;
+}
+
+.registration-otp-row > input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  text-align: center;
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.registration-otp-row > button {
+  min-height: 44px;
+}
+
+.safaqat-registration button.registration-phone-authorized:disabled {
+  background: linear-gradient(#24825b, #0d4b35);
+  border-color: #4aa981;
+  border-radius: 999px;
+  color: white;
+  opacity: 1;
+}

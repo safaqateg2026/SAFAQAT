@@ -1,3 +1,4 @@
+import { readOwnMembershipProgress } from "./membership.mjs";
 import { readOwnArchiveDocument } from "./archive.mjs";
 import { listInvoices, readInvoice } from "./invoices.mjs";
 import { clearSessionCookie, readSessionCookie } from "./sessionCookie.mjs";
@@ -21,7 +22,7 @@ function pageNumber(params, key, fallback, maximum) {
 
 // This handler has no deployment entry point. Supply a trusted, configured
 // origin and invoice visibility policy when wiring an isolated environment.
-export function createAccountApi({ database, privateBucket, origin, clock, invoiceVisibleFrom }) {
+export function createAccountApi({ database, privateBucket, origin, clock, invoiceVisibleFrom, membershipEnabled = false }) {
   const allowedOrigin = new URL(origin);
   if (allowedOrigin.protocol !== "https:" || origin !== allowedOrigin.origin) {
     throw new TypeError("account API requires a canonical HTTPS origin");
@@ -34,8 +35,9 @@ export function createAccountApi({ database, privateBucket, origin, clock, invoi
     const path = url.pathname;
     const invoice = /^\/api\/account\/invoices\/([A-Za-z0-9_-]{1,128})$/.exec(path);
     const document = /^\/api\/account\/archive\/([A-Za-z0-9_-]{1,128})$/.exec(path);
+    const membership = membershipEnabled && path === "/api/account/membership";
     const logout = path === "/api/account/logout";
-    if (!logout && !invoice && !document && !["/api/account/session", "/api/account/invoices"].includes(path)) {
+    if (!membership && !logout && !invoice && !document && !["/api/account/session", "/api/account/invoices"].includes(path)) {
       return notFound();
     }
 
@@ -53,6 +55,11 @@ export function createAccountApi({ database, privateBucket, origin, clock, invoi
       return new Response(null, { status: 204, headers: {
         "Cache-Control": "private, no-store", "Set-Cookie": clearSessionCookie(),
       } });
+    }
+    if (membership) {
+      if (url.search) return json(400, { error: "invalid_query" });
+      const progress = await readOwnMembershipProgress(database, actor);
+      return progress ? json(200, progress) : notFound();
     }
     if (path === "/api/account/session") {
       return json(200, { role: actor.role, expiresAt: actor.expiresAt });

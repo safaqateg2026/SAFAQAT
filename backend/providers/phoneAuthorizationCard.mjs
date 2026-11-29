@@ -26,7 +26,7 @@ export function phoneAuthorizationCard(code) {
 <td width="36.07%" align="center" valign="middle" bgcolor="#24082b" background="${imageRoot}code-background.jpg" style="width:36.07%;background-color:#24082b;background-image:url('${imageRoot}code-background.jpg');background-size:100% 100%;background-repeat:no-repeat">
 <span class="safaqat-code" dir="ltr" style="color:#ffdb49;font:900 52px/1 Arial,sans-serif;white-space:nowrap;text-shadow:0 2px 3px #150523">${code}</span>
 </td>
-<td width="35.48%" style="width:35.48%">${artwork("right", "حدد الرمز لنسخه | Select and copy the code")}</td>
+<td width="35.48%" style="width:35.48%">${artwork("right-instruction", "حدد الرمز لنسخه | Select and copy the code")}</td>
 </tr>
 <tr><td colspan="3">${artwork("bottom")}</td></tr>
 </table>

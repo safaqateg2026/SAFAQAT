@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeEgyptPhone } from "../../../shared/egyptPhone.mjs";
 import type { Language } from "./landingMessages";
 
@@ -28,6 +28,7 @@ const copy = {
     loading: "جارٍ تحميل حالة التفويض…", verifyGoogle: "وثّق حساب Google أولاً.",
     sent: "أرسلنا رمزاً إلى بريد Google الموثّق.", wrong: "الرمز غير صالح أو منتهي الصلاحية.",
     wait: "انتظر دقيقة قبل طلب رمز آخر.", error: "تعذر إكمال التفويض. حاول مرة أخرى.",
+    expired: "انتهت صلاحية الرمز. اطلب رمزاً جديداً.",
     hourly: "بلغت حد إرسال الرموز لهذه الساعة. حاول مرة أخرى لاحقاً.",
     daily: "بلغت خدمة التفويض حد الإرسال اليومي. حاول مرة أخرى بعد منتصف الليل بالتوقيت العالمي.",
     attempts: "المحاولات المتبقية", close: "إلغاء تغيير الرقم",
@@ -41,6 +42,7 @@ const copy = {
     loading: "Loading authorization status…", verifyGoogle: "Verify your Google account first.",
     sent: "We sent a code to your verified Google email.", wrong: "The code is invalid or expired.",
     wait: "Wait one minute before requesting another code.", error: "Authorization could not be completed. Try again.",
+    expired: "The code has expired. Request a new code.",
     hourly: "The hourly email limit was reached. Try again later.",
     daily: "The daily email limit was reached. Try again after midnight UTC.",
     attempts: "Attempts remaining", close: "Cancel number change",
@@ -55,10 +57,13 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
   const text = copy[language];
   const [progress, setProgress] = useState<Progress | null>(null);
   const [phone, setPhone] = useState("");
-  const [code, setCode] = useState("");
+  const [entry, setEntry] = useState<{ challengeId: string; value: string } | null>(null);
+  const codeInput = useRef<HTMLInputElement>(null);
+  const submitting = useRef(false);
+  const focusedChallenge = useRef<string>(undefined);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<"wrong" | "wait" | "hourly" | "daily" | "error" | "">("");
+  const [status, setStatus] = useState<"wrong" | "expired" | "wait" | "hourly" | "daily" | "error" | "">("");
 
   const recover = useCallback(async (signal?: AbortSignal) => {
     const response = await fetch(route + "status", { cache: "no-store", signal });
@@ -83,10 +88,21 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
   }, [verified, recover]);
 
   const challenge = verified ? progress?.challenge : null;
+  const challengeId = challenge?.id;
+  const code = entry && entry.challengeId === challengeId ? entry.value : "";
+  const focusChallengeId = challenge?.sent && !editing && progress?.deliveryReady ? challengeId : undefined;
+  useEffect(() => {
+    if (!focusChallengeId || busy || focusedChallenge.current === focusChallengeId) return;
+    codeInput.current?.focus();
+    focusedChallenge.current = focusChallengeId;
+  }, [focusChallengeId, busy]);
   useEffect(() => {
     if (!challenge) return;
     const seconds = challenge.resendIn || challenge.expiresIn;
-    const timer = window.setTimeout(() => { void recover().catch(() => setStatus("error")); }, seconds * 1000 + 250);
+    const timer = window.setTimeout(() => {
+      if (seconds >= challenge.expiresIn) setStatus("expired");
+      void recover().catch(() => setStatus("error"));
+    }, seconds * 1000 + 250);
     return () => clearTimeout(timer);
   }, [challenge, recover]);
 
@@ -103,7 +119,8 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
   const canConfirm = !busy && /^[0-9]{6}$/.test(code) && Boolean(challenge?.attemptsRemaining);
 
   async function submit(action: "start" | "confirm") {
-    if (!verified || !progress?.deliveryReady || busy || (action === "confirm" && !canConfirm)) return;
+    if (!verified || !progress?.deliveryReady || submitting.current || (action === "confirm" && !canConfirm)) return;
+    submitting.current = true;
     setBusy(true);
     setStatus("");
     try {
@@ -114,7 +131,7 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
       });
       if (response.ok) {
         setProgress(await response.json());
-        setCode("");
+        setEntry(null);
         setEditing(false);
       } else {
         const failure = await response.json();
@@ -127,6 +144,7 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
     } catch {
       setStatus("error");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -137,7 +155,7 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
       <input type="tel" inputMode="tel" autoComplete="tel-national" maxLength={24}
         aria-label={text.phone} value={number} readOnly={locked || Boolean(challenge && !editing)}
         disabled={!verified || !progress || busy} onChange={event => setPhone(normalizeEgyptPhone(event.target.value))} />
-      {locked ? <button type="button" disabled className="registration-email-verified" aria-label={text.authorized}>
+      {locked ? <button type="button" disabled className="registration-phone-authorized" aria-label={text.authorized}>
         <span aria-hidden="true">✓</span>
       </button> : <button type="button" onClick={() => void submit("start")}
         disabled={!verified || !progress?.deliveryReady || !valid || busy || Boolean(challenge?.resendIn)}>
@@ -145,10 +163,10 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
       </button>}
     </div>
     <input type="hidden" name="phone" value={authorized ?? ""} />
-    {showingCode && <div className="registration-gmail-row">
-      <input type="text" inputMode="numeric" autoComplete="one-time-code" dir="ltr"
+    {showingCode && <div className="registration-otp-row">
+      <input ref={codeInput} type="text" inputMode="numeric" autoComplete="one-time-code" dir="ltr"
         aria-label={text.code} disabled={busy || !challenge?.attemptsRemaining} placeholder={text.code} value={code}
-        onChange={event => setCode(normalizeCode(event.target.value))}
+        onChange={event => { if (challengeId) setEntry({ challengeId, value: normalizeCode(event.target.value) }); }}
         onKeyDown={event => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -165,7 +183,7 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
     </p>
     <p className="registration-integration-status">{text.distinction}</p>
     {(locked || (challenge && !editing)) && <div className="registration-google-actions">
-      <button type="button" disabled={busy} onClick={() => { setCode(""); setPhone((challenge?.phone ?? authorized ?? "").slice(3)); setEditing(true); setStatus(""); }}>{text.change}</button>
+      <button type="button" disabled={busy} onClick={() => { setEntry(null); setPhone((challenge?.phone ?? authorized ?? "").slice(3)); setEditing(true); setStatus(""); }}>{text.change}</button>
     </div>}
     {editing && (authorized || challenge) && <button type="button" disabled={busy} onClick={() => { setEditing(false); setStatus(""); }}>{text.close}</button>}
   </section>;
