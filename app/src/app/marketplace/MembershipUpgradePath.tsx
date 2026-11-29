@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
+import MembershipCard from "../MembershipCard";
 import type { Language } from "../landingMessages";
 import "./membership.css";
 
@@ -12,7 +13,20 @@ const tiers = {
   vip_success_partner: ["VIP شركاء النجاح", "VIP Success Partner"],
 };
 type Tier = keyof typeof tiers;
+const roles = {
+  consumer: ["مستهلك", "Consumer"],
+  retailer: ["تاجر", "Merchant"],
+  supplier: ["مورد", "Supplier"],
+  sales_representative: ["مندوب مبيعات شركة", "Company sales representative"],
+  factory: ["مصنع", "Factory"],
+  courier: ["مندوب توصيل", "Delivery courier"],
+};
+
 type Progress = {
+  role: keyof typeof roles;
+  name: string;
+  membershipNumber: string;
+  joinedAt: number;
   tier: Tier;
   unit: "completed_deliveries" | "egp_minor";
   eligibleProgress: number;
@@ -45,7 +59,12 @@ export default function MembershipUpgradePath({ language, children }: { language
     ar ? `${format.format(amount)} طلب توصيل مكتمل` : `${format.format(amount)} completed deliveries`;
   const label = (tier: Tier) => tiers[tier][ar ? 0 : 1];
 
-  return <section className="membership-path" aria-labelledby="membership-path-title" dir={ar ? "rtl" : "ltr"}>
+  const joiningDate = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Africa/Cairo" })
+    .format(progress.joinedAt * 1000);
+  return <div className="membership-account">
+    <MembershipCard language={language} name={progress.name} role={roles[progress.role][ar ? 0 : 1]}
+      number={progress.membershipNumber} date={joiningDate} tier={{ id: progress.tier, label: label(progress.tier) }} />
+    <section className="membership-path" aria-labelledby="membership-path-title" dir={ar ? "rtl" : "ltr"}>
     <h2 id="membership-path-title">{ar ? "مسار ترقية العضوية" : "Membership upgrade path"}</h2>
     <ol>
       {(Object.keys(tiers) as Tier[]).map(tier => {
@@ -68,5 +87,6 @@ export default function MembershipUpgradePath({ language, children }: { language
       <div><dt>{ar ? "التقدم المؤهل" : "Eligible progress"}</dt><dd>{value(progress.eligibleProgress)}</dd></div>
       <div><dt>{ar ? "المتبقي" : "Remaining"}</dt><dd>{value(progress.next.remaining)}</dd></div>
     </dl>}
-  </section>;
+    </section>
+  </div>;
 }

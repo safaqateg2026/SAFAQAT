@@ -69,3 +69,13 @@
   color: #ffe1a0;
   font-weight: 700;
 }
+
+.membership-account {
+  display: grid;
+  gap: 1rem;
+}
+
+.membership-account [data-tier="silver"] { border-color: #e6ddf0; }
+.membership-account [data-tier="gold"] { border-color: #ffd161; }
+.membership-account [data-tier="platinum"] { border-color: #a6e7f7; }
+.membership-account [data-tier="vip_success_partner"] { border-color: #ffb9fb; }

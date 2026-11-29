@@ -40,12 +40,17 @@ test("controlled events are deduplicated, active-only and recorded with immutabl
     amount: 2500000, now: 2, ...overrides,
   });
   assert.equal(await write(), null);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM subscriber_membership_identity").get().n, 0);
   await assert.rejects(write({enabled: false}), /disabled/);
   for (const policy of ["terms", "privacy", "commission", "sales_purchase", "delivery"]) {
     sql.prepare("INSERT INTO subscriber_policy_acceptance VALUES ('account', ?, 'v1', 1)").run(policy);
   }
   sql.exec("UPDATE subscriber SET state='active', phone_verified_at=1 WHERE id='account'");
+  const identity = sql.prepare("SELECT * FROM subscriber_membership_identity").get();
+  assert.match(identity.membership_number, /^SFQ-[0-9A-F]{16}$/);
   const attempts = await Promise.all([write(), write()]);
+  assert.deepEqual(sql.prepare("SELECT * FROM subscriber_membership_identity").get(), identity);
+  assert.throws(() => sql.exec("UPDATE subscriber_membership_identity SET joined_at=0"), /immutable/);
   assert.equal(attempts.filter(entry => entry.counted).length, 1);
   assert.equal(attempts[1].tier, "gold");
   assert.equal(attempts[1].eligibleProgress, 2500000);
@@ -71,6 +76,8 @@ test("controlled events are deduplicated, active-only and recorded with immutabl
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.equal(result.tier, "gold");
+  assert.equal(result.membershipNumber, identity.membership_number);
+  assert.equal(result.joinedAt, identity.joined_at);
   assert.equal(result.next.target, 5000000);
   assert.doesNotMatch(JSON.stringify(result), /10000000|synthetic-1/);
 });

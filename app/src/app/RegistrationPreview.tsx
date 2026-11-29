@@ -17,7 +17,7 @@ import ContextHelp from "./ContextHelp";
 import EmailPhoneAuthorization from "./EmailPhoneAuthorization";
 import "./RegistrationPreview.css";
 import RegistrationStep from "./RegistrationStep";
-import "./RegistrationJourney.css";
+import MembershipCard from "./MembershipCard";
 
 export type RegistrationRole = keyof typeof registrationMessages.ar.title;
 
@@ -76,7 +76,6 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const activeStep = !emailReady ? 1 : !phoneReady ? 2 : 3;
   const addressStep = business || courier ? 5 : 4;
   const finalStep = addressStep + 1;
-  const pending = ar ? "قيد التسجيل" : "Pending registration";
   const emailLabel = ar ? "توثيق البريد الإلكتروني" : "Email verification";
   const phoneLabel = ar ? "تفويض رقم الهاتف عبر البريد الإلكتروني" : "Email authorization for mobile number";
   const step = (index: number, title: string, content: React.ReactNode) => (
@@ -146,16 +145,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         }
       }}>
       {googleEnabled && <>
-        <section className="registration-membership-card" aria-label={ar ? "بطاقة العضوية" : "Membership card"}>
-          <div className="registration-membership-brand"><span lang="ar">صفقات</span><span lang="en">Safaqat</span></div>
-          <strong>{copy.title[role]}</strong>
-          <dl>
-            <dt>{copy.name}</dt><dd><bdi>{businessName.trim() || name.trim() || pending}</bdi></dd>
-            <dt>{ar ? "رقم العضوية" : "Membership number"}</dt><dd>{pending}</dd>
-            <dt>{ar ? "تاريخ الاشتراك" : "Joining date"}</dt><dd>{pending}</dd>
-            <dt>{ar ? "نوع العضوية" : "Membership tier"}</dt><dd>{pending}</dd>
-          </dl>
-        </section>
+        <MembershipCard language={language} role={copy.title[role]} name={businessName.trim() || name.trim()} />
         <h3>{ar ? "خطوات استكمال التسجيل" : "Registration steps"}</h3>
         <div className="registration-journey-progress">
           <progress value={activeStep - 1} max={finalStep} aria-label={ar ? "خطوات مكتملة" : "Completed steps"} />
