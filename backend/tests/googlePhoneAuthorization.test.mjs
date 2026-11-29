@@ -21,6 +21,7 @@ async function setup(t) {
     PHONE_EMAIL_CODE_HMAC_SECRET: "12".repeat(32),
   };
   const sent = [];
+  const links = [];
   let deliveryStatus = 200;
   let refreshStatus = 200;
   let scope = "https://www.googleapis.com/auth/gmail.send";
@@ -51,6 +52,9 @@ async function setup(t) {
     assert.ok(html.includes(`>${code}</span>`));
     assert.equal(html.match(/class="safaqat-code"/g).length, 1);
     assert.doesNotMatch(html, /<script|<button/);
+    assert.match(html, /<body bgcolor="#24082b"/);
+    assert.doesNotMatch(html, /right-instruction|922361/);
+    links.push(html.match(/confirm-phone\/#([a-f0-9]{64})/)[1]);
     sent.push(code);
     return Response.json({}, { status: deliveryStatus });
   };
@@ -58,8 +62,8 @@ async function setup(t) {
     const token = browser.repeat(64);
     sql.prepare(`
       INSERT INTO subscriber_google_flow
-        (browser_digest, state_digest, nonce, verified_subject, verified_email, expires_at)
-      VALUES (?, ?, 'nonce', ?, ?, ?)
+        (browser_digest, state_digest, nonce, verified_subject, verified_email, expires_at, draft_role)
+      VALUES (?, ?, 'nonce', ?, ?, ?, 'merchant')
     `).run(await digestSessionToken(token), token, subject, email, now + 1800);
     return "__Host-safaqat_google_registration=" + token;
   }
@@ -71,7 +75,7 @@ async function setup(t) {
       ...(body !== undefined && { body: JSON.stringify(body) }), ...init,
     }), env, { fetcher, clock: () => now },
   );
-  return { sql, database, env, sent, call, proof, cookie, advance: seconds => { now += seconds; },
+  return { sql, database, env, sent, links, call, proof, cookie, advance: seconds => { now += seconds; },
     setScope: value => { scope = value; },
     setRefreshStatus: value => { refreshStatus = value; },
     failDelivery: () => { deliveryStatus = 422; } };
@@ -215,4 +219,45 @@ test("rejects an OAuth redirect before calling Gmail", async t => {
   setRefreshStatus(307);
   assert.equal((await call("start", { phone })).status, 503);
   assert.deepEqual(sent, []);
+});
+
+test("secure email link is scoped to the original flow and consumes the code atomically", async t => {
+  const { call, proof, links, advance, sent } = await setup(t);
+  const other = await proof("b", "different-subject");
+  const device = await proof("c");
+  const issued = await call("start", { phone });
+  const result = await issued.json();
+  assert.equal(issued.status, 200);
+  assert.ok(!JSON.stringify(result).includes(links[0]));
+  assert.equal((await call("confirm-link")).status, 405);
+  assert.equal((await call("confirm-link", { token: links[0] }, { Cookie: other })).status, 422);
+  assert.equal((await call("confirm-link", { token: links[0] }, { Cookie: device })).status, 422);
+  const raced = await Promise.all([
+    call("confirm-link", { token: links[0] }),
+    call("confirm", { id: result.challenge.id, code: sent[0] }),
+  ]);
+  assert.deepEqual(raced.map(item => item.status).sort(), [200, 422]);
+  const restored = await (await call("status", undefined, { Cookie: device })).json();
+  assert.equal(restored.authorizedPhone, phone);
+  advance(60);
+  assert.equal((await call("start", { phone: otherPhone })).status, 200);
+  advance(120);
+  assert.equal((await call("confirm-link", { token: links[1] })).status, 422);
+});
+
+test("draft recovery is account and flow scoped, rejects documents and protects concurrent edits", async t => {
+  const { call, proof } = await setup(t);
+  const initial = await (await call("draft")).json();
+  const permitted = { scope: initial.scope, revision: 0, step: 3, fields: { fullName: "Draft Name", draftPhone: "1012345678" } };
+  assert.equal((await call("draft", { ...permitted, fields: { selfie: "forbidden" } })).status, 400);
+  const saved = await call("draft", permitted);
+  assert.deepEqual(await saved.json(), { revision: 1, step: 2 });
+  assert.equal((await call("draft", permitted)).status, 409);
+  const device = await proof("c");
+  const restored = await (await call("draft", undefined, { Cookie: device })).json();
+  assert.deepEqual(restored.fields, permitted.fields);
+  assert.notEqual(restored.scope, initial.scope);
+  assert.equal((await call("draft", { ...permitted, revision: 1 }, { Cookie: device })).status, 409);
+  const other = await proof("d", "another-subject");
+  assert.deepEqual((await (await call("draft", undefined, { Cookie: other })).json()).fields, {});
 });

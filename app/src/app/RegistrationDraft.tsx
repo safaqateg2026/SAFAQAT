@@ -1,0 +1,142 @@
+"use client";
+
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { RegistrationRole } from "./RegistrationPreview";
+
+const url = "/api/auth/google/phone/draft";
+const names = new Set(["fullName", "businessName", "activityCode", "premisesAddress", "address",
+  "governorateCode", "districtCode", "vehicleType", "consumerBirthDate", "latitude", "longitude", "draftPhone"]);
+
+export type Draft = { role: RegistrationRole; fields: Record<string, string>; step: number; revision: number; scope: string };
+
+export default function RegistrationDraft({ role, language, children }: {
+  role: RegistrationRole;
+  language: "ar" | "en";
+  children: (draft: Draft | undefined) => ReactNode;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState<Draft | null>();
+  const [status, setStatus] = useState("");
+  const ar = language === "ar";
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let loaded = false;
+    async function load() {
+      if (loaded) return;
+      try {
+        const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+        const result: Draft | null = response.ok ? await response.json() : null;
+        if (!controller.signal.aborted) {
+          loaded = result?.role === role;
+          setDraft(loaded ? result : null);
+        }
+      } catch {
+        if (!controller.signal.aborted) setDraft(null);
+      }
+    }
+    void load();
+    window.addEventListener("online", load);
+    return () => { controller.abort(); window.removeEventListener("online", load); };
+  }, [role]);
+
+  useEffect(() => {
+    const form = root.current?.querySelector("form");
+    if (!form || !draft) return;
+    const revision = { value: draft.revision };
+    let timer = 0;
+    let pending = "";
+    let sent = "";
+    let saving = false;
+    let closed = false;
+    let failed = false;
+    let conflict = false;
+    const snapshot = () => {
+      const fields: Record<string, string> = {};
+      for (const field of Array.from(form.elements)) {
+        if (field instanceof HTMLInputElement && names.has(field.name)) fields[field.name] = field.value;
+      }
+      const expanded = form.querySelector<HTMLDetailsElement>("details[open]:not([hidden])[data-step]");
+      return JSON.stringify({ fields, step: Number(expanded?.dataset.step ?? draft.step) });
+    };
+    sent = snapshot();
+
+    async function flush() {
+      window.clearTimeout(timer);
+      if (closed || saving || conflict || !pending || pending === sent) return;
+      const value = pending;
+      saving = true;
+      failed = false;
+      try {
+        const response = await fetch(url, {
+          method: "POST", cache: "no-store", keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...JSON.parse(value), revision: revision.value, scope: draft.scope }),
+        });
+        if (response.status === 409) {
+          conflict = true;
+          if (!closed) setStatus("conflict");
+        } else if (!response.ok) {
+          failed = true;
+          if (!closed) setStatus("offline");
+        } else {
+          const saved = await response.json();
+          revision.value = saved.revision;
+          sent = value;
+          if (!closed) setStatus("saved");
+        }
+      } catch {
+        failed = true;
+        if (!closed) setStatus("offline");
+      } finally {
+        saving = false;
+        if (!failed && !conflict && value !== pending) void flush();
+      }
+    }
+
+    function change() {
+      pending = snapshot();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void flush(), 450);
+    }
+    function transition() {
+      pending = snapshot();
+      void flush();
+    }
+    function visibility() {
+      if (document.visibilityState === "hidden") transition();
+      else if (pending !== sent) void flush();
+    }
+
+    const observer = new MutationObserver(records => {
+      if (records.some(({ target }) => target instanceof HTMLInputElement && names.has(target.name))) change();
+    });
+    observer.observe(form, { subtree: true, attributes: true, attributeFilter: ["value"] });
+    form.addEventListener("input", change);
+    form.addEventListener("toggle", transition, true);
+    window.addEventListener("online", flush);
+    window.addEventListener("pagehide", transition);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      transition();
+      closed = true;
+      window.clearTimeout(timer);
+      observer.disconnect();
+      form.removeEventListener("input", change);
+      form.removeEventListener("toggle", transition, true);
+      window.removeEventListener("online", flush);
+      window.removeEventListener("pagehide", transition);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [draft]);
+
+  return <div ref={root}>
+    {draft === undefined ? <p role="status">{ar ? "جارٍ استعادة التسجيل…" : "Restoring registration…"}</p> :
+      children(draft ?? undefined)}
+    {(status === "offline" || status === "conflict" || draft === null) && <p role="status">
+      {status === "conflict"
+        ? (ar ? "تغيرت المسودة في جهاز أو تبويب آخر. أعد تحميل الصفحة لاستعادتها." : "This draft changed in another tab or device. Reload to restore it.")
+        : (ar ? "تعذر الوصول إلى حفظ المسودة. تحقق من الاتصال وتسجيل الدخول." : "Draft storage is unavailable. Check your connection and sign-in.")}
+    </p>}
+  </div>;
+}

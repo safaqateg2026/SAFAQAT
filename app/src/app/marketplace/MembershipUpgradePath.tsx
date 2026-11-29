@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
-import MembershipCard from "../MembershipCard";
+import MembershipCard, { JourneyIcon } from "../MembershipCard";
 import type { Language } from "../landingMessages";
 import "./membership.css";
 
@@ -76,7 +76,7 @@ export default function MembershipUpgradePath({ language, children }: { language
           next ? (ar ? "الترقية التالية" : "Next tier") : (ar ? "مغلقة" : "Locked");
         return <li key={tier} data-tier={tier} data-state={current || completed ? "earned" : next ? "next" : "locked"}
           aria-current={current ? "step" : undefined}>
-          <span className="membership-tier-icon" aria-hidden="true">{current || completed ? "✓" : next ? "★" : "🔒"}</span>
+          <span className="membership-tier-icon" aria-hidden="true"><JourneyIcon name={current || completed ? "card" : next ? "star" : "lock"} /></span>
           <strong>{label(tier)}</strong>
           <small>{status}</small>
         </li>;

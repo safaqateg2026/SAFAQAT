@@ -16,7 +16,7 @@ function base64Utf8(value) {
   return btoa(String.fromCharCode(...bytes));
 }
 
-export async function sendPhoneAuthorizationEmail(env, { email, phone, code, id }, fetcher = fetch) {
+export async function sendPhoneAuthorizationEmail(env, { email, phone, code, id, linkToken }, fetcher = fetch) {
   if (!phoneEmailDeliveryConfigured(env) || typeof email !== "string" || email.length > 254 ||
       !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email) ||
       !/^\+201[0125][0-9]{8}$/.test(phone) || !/^[0-9]{6}$/.test(code) ||
@@ -40,7 +40,7 @@ export async function sendPhoneAuthorizationEmail(env, { email, phone, code, id 
   if (token?.scope !== sendScope || !/^Bearer$/i.test(token.token_type) ||
       typeof token.access_token !== "string" || !/^[A-Za-z0-9._~+/-]+=*$/.test(token.access_token)) return false;
 
-  const subject = base64Utf8("صفقات | SAFAQAT mobile-number authorization");
+  const subject = base64Utf8("صفقات | SAFAQAT Verification Code");
   const boundary = "safaqat-" + id;
   const mimePart = (type, content) => [
     "--" + boundary,
@@ -58,7 +58,7 @@ export async function sendPhoneAuthorizationEmail(env, { email, phone, code, id 
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     "",
     ...mimePart("plain", code),
-    ...mimePart("html", phoneAuthorizationCard(code)),
+    ...mimePart("html", phoneAuthorizationCard(code, linkToken)),
     "--" + boundary + "--",
     "",
   ].join("\r\n");

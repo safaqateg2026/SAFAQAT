@@ -1,6 +1,6 @@
 export const registrationMessages = {
   ar: {
-    title: { merchant: "تسجيل تاجر", supplier: "تسجيل مورد", courier: "تسجيل مقدم شحن وتوصيل", consumer: "تسجيل مستهلك" },
+    title: { sales_representative: "تسجيل مندوب مبيعات", factory: "تسجيل مصنع", merchant: "تسجيل تاجر", supplier: "تسجيل مورد", courier: "تسجيل مقدم شحن وتوصيل", consumer: "تسجيل مستهلك" },
     preview: "معاينة التسجيل المجاني. استخدم بيانات تجريبية فقط. حفظ الحساب والتحقق والتفعيل غير متاحين حاليًا.",
     basics: "البيانات الأساسية", name: "الاسم بالكامل", phone: "رقم المحمول (+20)", email: "البريد الإلكتروني",
     optionalEmail: "البريد الإلكتروني (اختياري)", birth: "تاريخ الميلاد", day: "اليوم", month: "الشهر", year: "السنة",
@@ -49,7 +49,7 @@ export const registrationMessages = {
     personalVerification: "توثيق البيانات الشخصية", vehicleVerification: "توثيق المركبة والرخص", commercialRegister: "السجل التجاري", taxCard: "البطاقة الضريبية", notActive: "غير منشط", addImage: "إضافة صورة أو رفع شعار", businessLogo: "صورة شعار النشاط", removeImage: "إزالة الصورة", imagePreview: "معاينة الصورة المختارة", invalidImage: "اختر صورة PNG أو JPEG أو WebP صالحة.", imageTooLarge: "يجب ألا يتجاوز حجم الصورة 5 ميجابايت.", automatic: "تلقائي", help: "مساعدة", extractedFieldHelp: "تُملأ هذه الخانة من نتيجة استخراج موثوقة فقط، وتبقى مقفلة. الاستخراج غير متاح في المعاينة.", consumerBirthHelp: "اختر اليوم ثم الشهر ثم السنة. السنوات مرتبة من الأحدث إلى الأقدم. يجب ألا يقل عمر المستهلك عن 16 سنة. تُرفض التواريخ غير الصحيحة.", invalidDateReset: "تم مسح اليوم لأن الشهر أو السنة لا يسمحان بهذا التاريخ.", optionalPhotoHelp: "هذا الحقل اختياري، ويمكن استكماله لاحقًا. تُعرض الصورة محليًا فقط ولا تُرفع.", plateHelp: "أدخل من حرف عربي واحد إلى ثلاثة أحرف. تُفصل الحروف بصريًا. أدخل من رقم إلى أربعة أرقام، وتُحوّل الأرقام إلى الهندية العربية.", documentCaptureHelp: "التقاط الوثائق الحقيقي غير مفعّل حتى يتوفر تخزين خاص آمن والتحقق الموثوق. المعاينة اصطناعية فقط.", faceCaptureHelp: "خطوات الوجه إرشادية. لا يوجد كشف وضعية أو حيوية أو مطابقة، ولا يُسجل فيديو حقيقي.", captureUnavailable: "التقاط الكاميرا غير مفعّل في هذه المعاينة الآمنة.", syntheticPreviewOnly: "إطار تجريبي اصطناعي · لا تستخدم كاميرا الجهاز", previewValidationOnly: "هذه معاينة للحقول فقط؛ لا تحفظ حسابًا ولا توثق هاتفًا أو بريدًا أو هوية.",
   },
   en: {
-    title: { merchant: "Retailer registration", supplier: "Supplier registration", courier: "Shipping and delivery registration", consumer: "Consumer registration" },
+    title: { sales_representative: "Sales representative registration", factory: "Factory registration", merchant: "Retailer registration", supplier: "Supplier registration", courier: "Shipping and delivery registration", consumer: "Consumer registration" },
     preview: "Free registration preview. Use sample data only. Saving accounts, verification and activation are currently unavailable.",
     basics: "Basic information", name: "Full name", phone: "Mobile number (+20)", email: "Email address",
     optionalEmail: "Email address (optional)", birth: "Date of birth", day: "Day", month: "Month", year: "Year",

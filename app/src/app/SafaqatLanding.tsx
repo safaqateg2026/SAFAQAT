@@ -5,6 +5,7 @@ import { usePwaInstall, type InstallNotice } from "./usePwaInstall";
 import { landingMessages, type Language } from "./landingMessages";
 import { useStandaloneRootBack } from "./useStandaloneRootBack";
 import ScrollProgressRegion from "./ScrollProgressRegion";
+import RegistrationDraft from "./RegistrationDraft";
 import RegistrationPreview, { type RegistrationRole } from "./RegistrationPreview";
 import { registrationMessages } from "./registrationMessages";
 import "./SafaqatLanding.css";
@@ -69,6 +70,10 @@ const roles = [
   { id: "courier", icon: "delivery" },
   { id: "consumer", icon: "home" },
 ] as const;
+
+function registrationRole(value: string | null | undefined): RegistrationRole | undefined {
+  return value && Object.hasOwn(registrationMessages.en.title, value) ? value as RegistrationRole : undefined;
+}
 
 const languageKey = "safaqat-language";
 const googleStagingOrigin = "https://safaqat-testing.pages.dev";
@@ -164,6 +169,7 @@ export default function SafaqatLanding() {
   const [language, setLanguage] = useState<Language>("ar");
   const messages = landingMessages[language];
   const googleCopy = googleMessages[language];
+  const verifiedEmail = typeof googleStatus === "object" ? googleStatus.email : undefined;
   const canRestartEnrollment = googleEnabled && typeof googleStatus === "object" &&
     googleStatus.canRestartEnrollment === true;
   const direction = language === "ar" ? "rtl" : "ltr";
@@ -179,7 +185,7 @@ export default function SafaqatLanding() {
       controller = new AbortController();
       const { signal } = controller;
       const params = new URLSearchParams(window.location.search);
-      const role = roles.find(item => item.id === params.get("registration"))?.id;
+      const role = registrationRole(params.get("registration"));
       const result = params.get("google");
       if (initial && role) setDialog({ registration: role, title: "", description: "" });
       if (initial && (result === "failed" || result === "signed_in")) {
@@ -211,8 +217,8 @@ export default function SafaqatLanding() {
         clearTimeout(expiry);
         setGoogleStatus(status);
         expiry = setTimeout(() => setGoogleStatus("expired"), status.expiresIn * 1000);
-        if (!role && result === "registration_required") {
-          const savedRole = roles.find(item => item.id === status.role)?.id;
+        if (!role && status.state === "pending_enrollment" && (initial || result === "registration_required")) {
+          const savedRole = registrationRole(status.role);
           if (savedRole) {
             window.history.replaceState(window.history.state, "", "/?registration=" + savedRole);
             setDialog({ registration: savedRole, title: "", description: "" });
@@ -221,7 +227,6 @@ export default function SafaqatLanding() {
       } catch {
         if (!signal.aborted && result !== "failed") {
           setGoogleFailure("status_unavailable");
-          setGoogleStatus("expired");
         }
       }
     }
@@ -440,10 +445,16 @@ export default function SafaqatLanding() {
           {dialog?.registration && <ScrollProgressRegion
             scrollLabel={registrationMessages[language].title[dialog.registration]}
             topLabel={language === "ar" ? "العودة إلى الأعلى" : "Back to top"}>
-            <RegistrationPreview key={dialog.registration} role={dialog.registration} language={language}
-            googleEnabled={googleEnabled}
-            canRestartEnrollment={canRestartEnrollment}
-            verifiedEmail={typeof googleStatus === "object" ? googleStatus.email : undefined} />
+            {verifiedEmail && typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" &&
+              googleStatus.role === dialog.registration ?
+              <RegistrationDraft key={verifiedEmail + ":" + dialog.registration} role={dialog.registration} language={language}>
+                {draft => <RegistrationPreview role={dialog.registration!} language={language} googleEnabled
+                  canRestartEnrollment={canRestartEnrollment} verifiedEmail={verifiedEmail} draft={draft} />}
+              </RegistrationDraft> :
+              <RegistrationPreview key={dialog.registration + ":" + (verifiedEmail ?? "")}
+                role={dialog.registration} language={language} googleEnabled={googleEnabled}
+                canRestartEnrollment={canRestartEnrollment} verifiedEmail={typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" && googleStatus.role !== dialog.registration ? undefined : verifiedEmail} />}
+
           </ScrollProgressRegion>}
           {dialog?.shareUrl && (
             <input className="safaqat-share-link" aria-label={messages.shareLink} dir="ltr" readOnly value={dialog.shareUrl} onFocus={event => event.currentTarget.select()} />
