@@ -3,18 +3,19 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import "./ScrollProgressRegion.css";
 
-export default function ScrollProgressRegion({ children, scrollLabel, topLabel }: {
-  children: ReactNode;
-  scrollLabel: string;
-  topLabel: string;
-}) {
+type Props = { topLabel: string } & (
+  { children: ReactNode; scrollLabel: string; page?: false } |
+  { children?: never; scrollLabel?: never; page: true }
+);
+
+export default function ScrollProgressRegion({ children, scrollLabel, topLabel, page = false }: Props) {
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const control = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const element = viewport.current;
-    const body = content.current;
+    const element = page ? document.scrollingElement : viewport.current;
+    const body = page ? document.body : content.current;
     const button = control.current;
     if (!element || !body || !button) return;
 
@@ -32,30 +33,35 @@ export default function ScrollProgressRegion({ children, scrollLabel, topLabel }
     const observer = new ResizeObserver(schedule);
     observer.observe(element);
     observer.observe(body);
-    element.addEventListener("scroll", schedule, { passive: true });
+    const source = page ? window : element;
+    source.addEventListener("scroll", schedule, { passive: true });
     measure();
 
     return () => {
       observer.disconnect();
-      element.removeEventListener("scroll", schedule);
+      source.removeEventListener("scroll", schedule);
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [page]);
 
   function backToTop() {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    viewport.current?.focus({ preventScroll: true });
-    viewport.current?.scrollTo({ top: 0, behavior: reducedMotion ? "instant" : "smooth" });
+    const target = page ? document.querySelector<HTMLElement>("main") : viewport.current;
+    target?.focus({ preventScroll: true });
+    (page ? window : viewport.current)?.scrollTo({ top: 0, behavior: reducedMotion ? "instant" : "smooth" });
   }
+
+  const button = <button ref={control} className={page ? "safaqat-scroll-top safaqat-scroll-top-page" : "safaqat-scroll-top"}
+    type="button" hidden aria-label={topLabel} onClick={backToTop}>
+    <span aria-hidden="true">↑</span>
+  </button>;
+
+  if (page) return button;
 
   return <div className="safaqat-scroll-region">
     <div className="safaqat-scroll-viewport" ref={viewport} role="region" aria-label={scrollLabel} tabIndex={0}>
       <div ref={content}>{children}</div>
     </div>
-    <div className="safaqat-scroll-dock">
-      <button ref={control} className="safaqat-scroll-top" type="button" hidden aria-label={topLabel} onClick={backToTop}>
-        <span aria-hidden="true">↑</span>
-      </button>
-    </div>
+    <div className="safaqat-scroll-dock">{button}</div>
   </div>;
 }

@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- The production landing is a separate static export. */
 "use client";
 
+import ScrollProgressRegion from "../ScrollProgressRegion";
 import MembershipUpgradePath from "./MembershipUpgradePath";
 
 import dynamic from "next/dynamic";
@@ -277,7 +278,14 @@ export default function Marketplace({ section, governorates }: { section: View; 
       body = <><p className="mp-note">{t(copy.roleNote)}</p><div className="mp-rows">
         {roles.map(role => <Link prefetch={false} className="mp-row mp-panel" key={role.name[1]} href={href(role.section)}>
           <span className="mp-icon"><Icon name={role.icon} /></span><span><strong>{t(role.name)}</strong><small>{t(role.description)}</small></span><Icon name="chev" />
-        </Link>)}</div></>;
+        </Link>)}
+        <a className="mp-row mp-panel" href="/?registration=sales_representative">
+          <span className="mp-icon"><Icon name="team" /></span><strong>{lang === "ar" ? "تسجيل مندوب مبيعات" : "Sales representative registration"}</strong><Icon name="chev" />
+        </a>
+        <a className="mp-row mp-panel" href="/?registration=factory">
+          <span className="mp-icon"><Icon name="store" /></span><strong>{lang === "ar" ? "تسجيل مصنع" : "Factory registration"}</strong><Icon name="chev" />
+        </a>
+      </div></>;
       break;
     default: {
       const accessPanel = <section className="mp-panel mp-empty mp-private" data-access={session}>
@@ -301,11 +309,13 @@ export default function Marketplace({ section, governorates }: { section: View; 
       <div className="mp-header-actions"><Link prefetch={false} href={href("cart")} aria-label={t(labels.cart)}><Icon name="cart" />{count > 0 && <span>{count}</span>}</Link>
         <button type="button" onClick={changeLanguage} aria-label={lang === "ar" ? "English" : "العربية"}>{lang === "ar" ? "EN" : "ع"}</button></div>
     </div></header>
-    <main className="mp-main">
+    <main className="mp-main" tabIndex={-1}>
       <div className="mp-heading"><h1>{t(labels[section])}</h1>{section !== "dashboard" && <Link prefetch={false} href={root} aria-label={t(labels.dashboard)}><Icon name="home" /></Link>}</div>
       {body}
       <span className="mp-sr" role="status">{announcement}</span>
     </main>
+    {(section === "dashboard" || section === "categories" || section === "products" || section === "account") &&
+      <ScrollProgressRegion page topLabel={lang === "ar" ? "العودة إلى الأعلى" : "Back to top"} />}
     <nav className="mp-nav" aria-label={t(copy.menu)}><div>{navigation.map(([view, icon]) =>
       <Link prefetch={false} key={view} href={href(view)} aria-current={view === section ? "page" : undefined}><Icon name={icon} /><span>{t(labels[view])}</span></Link>)}</div></nav>
   </div>;

@@ -6,11 +6,11 @@ import SelectionList from "./SelectionList";
 import ContextHelp from "./ContextHelp";
 import { getDaysInMonth, isValidConsumerDate, getEgyptToday, getLatestBirthYear } from "../../../shared/registrationRules.mjs";
 
-export default function BirthDateFields({ language }: { language: Language }) {
+export default function BirthDateFields({ language, initialDate }: { language: Language; initialDate?: string }) {
   const copy = registrationMessages[language];
-  const [year, setYear] = useState(0);
-  const [month, setMonth] = useState(0);
-  const [day, setDay] = useState(0);
+  const [year, setYear] = useState(Number(initialDate?.split("-")[0]) || 0);
+  const [month, setMonth] = useState(Number(initialDate?.split("-")[1]) || 0);
+  const [day, setDay] = useState(Number(initialDate?.split("-")[2]) || 0);
   const [dateMessage, setDateMessage] = useState("");
   const numbers = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => index + from);
   const months = numbers(1, 12);

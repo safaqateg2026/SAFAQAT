@@ -18,8 +18,13 @@ const startupEntryScript = `(() => {
   const internal = entry?.type === "navigate" && document.referrer &&
     new URL(document.referrer).origin === location.origin;
   const params = new URLSearchParams(location.search);
+  const roles = ["merchant", "supplier", "courier", "consumer", "sales_representative", "factory"];
+  let resumeRole;
+  if (location.origin === "https://safaqat-testing.pages.dev") {
+    try { resumeRole = localStorage.getItem("safaqat-registration-role"); } catch {}
+  }
   const registration = location.origin === "https://safaqat-testing.pages.dev" &&
-    (["merchant", "supplier", "courier", "consumer"].includes(params.get("registration")) || params.has("google"));
+    (roles.includes(params.get("registration")) || roles.includes(resumeRole) || params.has("google"));
   if (location.pathname !== "/" || entry?.type === "back_forward" || internal || registration) {
     document.documentElement.setAttribute("data-safaqat-skip-startup", "");
   }

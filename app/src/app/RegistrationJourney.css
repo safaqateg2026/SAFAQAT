@@ -142,3 +142,196 @@ fieldset.registration-step-content {
   padding-inline: 0;
   border: 0;
 }
+
+.registration-membership-card {
+  --card-gold: #ffdc8a;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 2.15fr) minmax(4rem, 1fr);
+  grid-template-rows: auto 1fr;
+  align-items: center;
+  gap: .5rem clamp(.55rem, 3vw, 1.5rem);
+  min-block-size: clamp(9.5rem, 32vw, 18.5rem);
+  min-inline-size: 0;
+  padding: clamp(.65rem, 2.8vw, 1.35rem);
+  border: 2px solid var(--card-gold);
+  border-radius: clamp(1.2rem, 4vw, 2.1rem);
+  background: radial-gradient(ellipse at 4% 5%, #e46ae7cc, transparent 28%),
+    linear-gradient(135deg, #7c218a 0%, #280a38 26%, #430f54 67%, #791b78 100%);
+  box-shadow: inset 0 0 12px #d84bd6, 0 0 6px #fff2c3, 0 0 20px #d244bd9e;
+}
+
+.registration-membership-card::after {
+  inset: auto -12% -52% -10%;
+  height: 75%;
+  border-block-start: clamp(.35rem, 1.4vw, 1rem) solid #f6b852;
+  background: linear-gradient(105deg, #e6a552, #ad3466 44%, #71208d 66%, #e65fdb);
+  box-shadow: 0 -4px 10px #ed78cb80;
+}
+
+.registration-membership-brand {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.registration-membership-brand img {
+  display: block;
+  width: min(100%, 15rem);
+  height: auto;
+  mix-blend-mode: lighten;
+}
+
+.registration-membership-card > strong {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  margin: 0;
+  padding: .22rem .8rem;
+  background: linear-gradient(105deg, #c88b27, #ffe5a0 42%, #f7c865 65%, #a46b21);
+  color: #260822;
+  font-size: clamp(.72rem, 3.8cqw, 1.28rem);
+}
+
+.registration-membership-card dl {
+  grid-column: 1;
+  grid-row: 2;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: clamp(.24rem, 1cqw, .55rem);
+  margin: 0 0 .35rem;
+  font-size: clamp(.65rem, 3cqw, 1.15rem);
+  text-align: start;
+  line-height: 1.35;
+}
+
+.registration-membership-card dd {
+  border: 1px solid #a14fa975;
+  background: linear-gradient(#753279, #3c103f);
+  font-weight: 700;
+}
+
+.registration-membership-card dd:last-child {
+  border-color: var(--card-gold);
+  background: linear-gradient(#81422c, #451444 46%, #5e291e);
+  color: var(--card-gold);
+}
+
+.registration-membership-card[data-tier="silver"] { --card-gold: #ddd7fd; }
+.registration-membership-card[data-tier="platinum"] { --card-gold: #bcf1ff; }
+.registration-membership-card[data-tier="vip_success_partner"] { --card-gold: #ffb9f6; }
+
+.registration-membership-referral {
+  grid-column: 2;
+  grid-row: 2;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  justify-self: end;
+  width: min(78%, 8rem);
+  aspect-ratio: 1;
+  border: 1px solid #d48bd9;
+  border-radius: .65rem;
+  box-shadow: inset 0 0 10px #b24eb389;
+  background: #371043;
+  font-size: clamp(.55rem, 2.65cqw, .85rem);
+  color: #f7d1f9;
+}
+
+.registration-membership-referral svg,
+.registration-journey-heading svg,
+.registration-step-icon svg,
+.membership-tier-icon svg { width: 1.45em; height: 1.45em; }
+
+.registration-journey-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  margin: .3rem 0 0;
+  font-size: clamp(1.1rem, 5vw, 1.8rem);
+}
+
+.registration-journey-heading svg { color: #ffcd62; }
+.registration-journey-progress {
+  padding: .42rem .65rem;
+  border: 1px solid #dd7ce4;
+  border-radius: 99px;
+  background: linear-gradient(#652566, #310c3d);
+  box-shadow: inset 0 0 8px #dc68df8c;
+}
+.registration-journey-progress > span {
+  flex: none;
+  border-radius: 99px;
+  padding: .1rem .65rem;
+  background: #511654;
+}
+.registration-progress-track {
+  flex: 1;
+  block-size: .75rem;
+  border: 1px solid #b76ac5;
+  border-radius: 99px;
+  overflow: hidden;
+  background: #39103e;
+  box-shadow: inset 0 0 7px #b249be;
+}
+.registration-progress-track i {
+  display: block;
+  block-size: 100%;
+  background: linear-gradient(#ffedaa, #f4b241 75%);
+  border-radius: inherit;
+  box-shadow: 0 0 6px #ffdc6c;
+}
+
+.registration-step {
+  border-color: #a575aa;
+  position: relative;
+  text-align: start;
+}
+.registration-step summary,
+.registration-step-locked {
+  justify-content: flex-start;
+  min-block-size: 3.4rem;
+  background: linear-gradient(155deg, #682c72, #340e43 75%);
+  box-shadow: inset 0 0 12px #c775c54d;
+}
+.registration-step-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 2rem;
+  block-size: 2rem;
+  border: 1px solid #be73c6;
+  border-radius: .55rem;
+  color: #f8dcff;
+  background: linear-gradient(#6a2875, #3f1047);
+}
+.registration-step-status {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: .18rem;
+  padding: .15rem .4rem;
+  border: 1px solid #985b9f;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.registration-step-status svg { width: .9em; height: .9em; }
+.registration-step[data-state="current"] summary {
+  box-shadow: inset 0 0 8px #ffb44088, 0 0 7px #ffbf5cb9;
+}
+.registration-step[data-state="current"] .registration-step-status {
+  background: linear-gradient(#ffe4a0, #e5a62d);
+  color: #29102d;
+}
+.registration-step[data-state="completed"] .registration-step-status {
+  background: #124c36;
+  border-color: #6cb987;
+}
+
+.registration-step:not(:last-child)::after {
+  position: absolute;
+  inset-inline-start: -2px;
+  inset-block: 100% -1rem;
+  width: 2px;
+  background: #a575aa;
+  content: "";
+}

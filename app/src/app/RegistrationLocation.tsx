@@ -7,11 +7,11 @@ import { normalizeLocalityName, indexAreas, loadAreas, loadAreaMap, suggestArea,
 
 const size = [640, 420] as const;
 
-export default function RegistrationLocation({ language }: { language: Language }) {
+export default function RegistrationLocation({ language, initial }: { language: Language; initial?: Record<string, string> }) {
   const copy = registrationMessages[language];
-  const [governorate, setGovernorate] = useState("");
-  const [locality, setLocality] = useState("");
-  const [address, setAddress] = useState("");
+  const [governorate, setGovernorate] = useState(initial?.governorateCode ?? "");
+  const [locality, setLocality] = useState(initial?.districtCode ?? "");
+  const [address, setAddress] = useState(initial?.address ?? "");
   const [open, setOpen] = useState(false);
   const [map, setMap] = useState<MapIndex>();
   const [resolution, setResolution] = useState<{ point: Point; result?: { area: Boundary; boundaries: Boundary[] } }>();
@@ -20,7 +20,11 @@ export default function RegistrationLocation({ language }: { language: Language 
   const [accuracy, setAccuracy] = useState(Infinity);
   const [center, setCenter] = useState<Point>(initialCenter);
   const [pin, setPin] = useState<Point>();
-  const [confirmed, setConfirmed] = useState<{ point: Point; district: string }>();
+  const [confirmed, setConfirmed] = useState<{ point: Point; district: string } | undefined>(() => {
+    if (!initial?.latitude || !initial.longitude || !initial.districtCode) return undefined;
+    const point = [Number(initial.longitude), Number(initial.latitude)] as Point;
+    return point.every(Number.isFinite) ? { point, district: initial.districtCode } : undefined;
+  });
   const [scale, setScale] = useState(27);
   const [error, setError] = useState<"mapUnavailable" | "gpsUnavailable" | null>(null);
   const [locating, setLocating] = useState(false);

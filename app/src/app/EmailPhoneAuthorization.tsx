@@ -31,7 +31,7 @@ const copy = {
     expired: "انتهت صلاحية الرمز. اطلب رمزاً جديداً.",
     hourly: "بلغت حد إرسال الرموز لهذه الساعة. حاول مرة أخرى لاحقاً.",
     daily: "بلغت خدمة التفويض حد الإرسال اليومي. حاول مرة أخرى بعد منتصف الليل بالتوقيت العالمي.",
-    attempts: "المحاولات المتبقية", close: "إلغاء تغيير الرقم",
+    paste: "لصق الرمز", manualPaste: "اضغط مطولًا في خانة الرمز للصق.", attempts: "المحاولات المتبقية", close: "إلغاء تغيير الرقم",
   },
   en: {
     title: "Authorize your mobile number by email",
@@ -45,25 +45,25 @@ const copy = {
     expired: "The code has expired. Request a new code.",
     hourly: "The hourly email limit was reached. Try again later.",
     daily: "The daily email limit was reached. Try again after midnight UTC.",
-    attempts: "Attempts remaining", close: "Cancel number change",
+    paste: "Paste code", manualPaste: "Press and hold in the code field to paste.", attempts: "Attempts remaining", close: "Cancel number change",
   },
 };
 
-export default function EmailPhoneAuthorization({ language, verified, onAuthorized }: {
+export default function EmailPhoneAuthorization({ language, verified, onAuthorized, initialPhone = "" }: {
   language: Language;
-  verified: boolean;
+  verified: boolean; initialPhone?: string;
   onAuthorized: (phone: string | null) => void;
 }) {
   const text = copy[language];
   const [progress, setProgress] = useState<Progress | null>(null);
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(initialPhone);
   const [entry, setEntry] = useState<{ challengeId: string; value: string } | null>(null);
   const codeInput = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
   const focusedChallenge = useRef<string>(undefined);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<"wrong" | "expired" | "wait" | "hourly" | "daily" | "error" | "">("");
+  const [status, setStatus] = useState<"wrong" | "expired" | "wait" | "hourly" | "daily" | "error" | "manualPaste" | "">("");
 
   const recover = useCallback(async (signal?: AbortSignal) => {
     const response = await fetch(route + "status", { cache: "no-store", signal });
@@ -78,13 +78,23 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
     const refresh = () => {
       if (document.visibilityState === "visible") {
         void recover(controller.signal).catch(() => {
-          if (!controller.signal.aborted) { setProgress(null); setStatus("error"); }
+          if (!controller.signal.aborted) setStatus("error");
         });
       }
     };
     refresh();
     document.addEventListener("visibilitychange", refresh);
-    return () => { controller.abort(); document.removeEventListener("visibilitychange", refresh); };
+    window.addEventListener("pageshow", refresh);
+    window.addEventListener("online", refresh);
+    const channel = "BroadcastChannel" in window ? new BroadcastChannel("safaqat-enrollment") : null;
+    if (channel) channel.onmessage = refresh;
+    return () => {
+      controller.abort();
+      channel?.close();
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pageshow", refresh);
+      window.removeEventListener("online", refresh);
+    };
   }, [verified, recover]);
 
   const challenge = verified ? progress?.challenge : null;
@@ -93,8 +103,16 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
   const focusChallengeId = challenge?.sent && !editing && progress?.deliveryReady ? challengeId : undefined;
   useEffect(() => {
     if (!focusChallengeId || busy || focusedChallenge.current === focusChallengeId) return;
-    codeInput.current?.focus();
-    focusedChallenge.current = focusChallengeId;
+    const input = codeInput.current;
+    if (!input) return;
+    const focus = () => {
+      input.focus({ preventScroll: true });
+      if (document.activeElement === input) focusedChallenge.current = focusChallengeId;
+    };
+    focus();
+    const section = input.closest("details");
+    if (section && !section.open) section.addEventListener("toggle", focus, { once: true });
+    return () => section?.removeEventListener("toggle", focus);
   }, [focusChallengeId, busy]);
   useEffect(() => {
     if (!challenge) return;
@@ -130,6 +148,11 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
         body: JSON.stringify(action === "start" ? { phone: "+20" + number } : { id: challenge?.id, code }),
       });
       if (response.ok) {
+        if (action === "confirm" && "BroadcastChannel" in window) {
+          const channel = new BroadcastChannel("safaqat-enrollment");
+          channel.postMessage("refresh");
+          channel.close();
+        }
         setProgress(await response.json());
         setEntry(null);
         setEditing(false);
@@ -149,6 +172,18 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
     }
   }
 
+  async function pasteCode() {
+    try {
+      const value = normalizeCode(await navigator.clipboard.readText());
+      if (value.length !== 6 || !challengeId) throw new Error("invalid_clipboard");
+      setEntry({ challengeId, value });
+      setStatus("");
+    } catch {
+      setStatus("manualPaste");
+    }
+    codeInput.current?.focus();
+  }
+
   return <section className="registration-contact-section" aria-label={text.title}>
     <div className="registration-phone-row" dir="ltr">
       <span className="registration-country-code">+20</span>
@@ -162,6 +197,7 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
         {challenge && !editing ? text.resend : text.send}
       </button>}
     </div>
+    <input type="hidden" name="draftPhone" value={number} />
     <input type="hidden" name="phone" value={authorized ?? ""} />
     {showingCode && <div className="registration-otp-row">
       <input ref={codeInput} type="text" inputMode="numeric" autoComplete="one-time-code" dir="ltr"
@@ -173,6 +209,13 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
             void submit("confirm");
           }
         }} />
+      <button type="button" className="registration-otp-paste" aria-label={text.paste} disabled={busy}
+        onClick={() => void pasteCode()}>
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+          <rect x="7" y="7" width="13" height="13" rx="2" />
+          <path d="M16 4H6a2 2 0 0 0-2 2v10" />
+        </svg>
+      </button>
       <button type="button" onClick={() => void submit("confirm")}
         disabled={!canConfirm}>{text.confirm}</button>
     </div>}

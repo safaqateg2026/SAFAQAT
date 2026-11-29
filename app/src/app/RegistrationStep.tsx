@@ -1,29 +1,32 @@
 "use client";
 
 import { type ReactNode, useEffect, useRef } from "react";
+import { JourneyIcon } from "./MembershipCard";
 import type { Language } from "./landingMessages";
 
-export default function RegistrationStep({ enabled, index, title, activeStep, locked, language, children }: {
+export default function RegistrationStep({ enabled, index, title, activeStep, restoreStep, verifiedCount, locked, icon, language, children }: {
   enabled: boolean;
   index: number;
   title: string;
-  activeStep: number;
+  activeStep: number; restoreStep?: number; verifiedCount: number;
   locked: boolean;
+  icon: React.ComponentProps<typeof JourneyIcon>["name"];
   language: Language;
   children: ReactNode;
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const previousActive = useRef<number>(null);
-  const completed = index < activeStep;
+  const completed = index <= verifiedCount;
   const current = index === activeStep;
   const ar = language === "ar";
 
   useEffect(() => {
     if (previousActive.current !== activeStep && details.current) {
-      details.current.open = current;
+      const restored = activeStep >= 3 && restoreStep && restoreStep >= 3;
+      details.current.open = restored ? index === restoreStep : current;
     }
     previousActive.current = activeStep;
-  }, [activeStep, current]);
+  }, [activeStep, current, index, restoreStep]);
 
   if (!enabled) return children;
 
@@ -32,14 +35,15 @@ export default function RegistrationStep({ enabled, index, title, activeStep, lo
     current ? (ar ? "الحالي" : "Current") : null;
   const header = <>
     <span className="registration-step-marker" aria-hidden="true">{completed ? "✓" : index}</span>
+    <span className="registration-step-icon"><JourneyIcon name={icon} /></span>
     <strong>{title}</strong>
-    {label && <span className="registration-step-status">{label}</span>}
+    {label && <span className="registration-step-status">{locked && <JourneyIcon name="lock" />}{label}</span>}
   </>;
   const state = completed ? "completed" : current ? "current" : locked ? "locked" : "available";
 
   return <div className="registration-step" data-state={state}>
     {locked && <div className="registration-step-locked">{header}</div>}
-      <details ref={details} hidden={locked}>
+      <details data-step={index} name="safaqat-registration-step" ref={details} hidden={locked}>
         <summary aria-current={current ? "step" : undefined}>{header}</summary>
         <fieldset className="registration-step-content" disabled={locked}>{children}</fieldset>
       </details>

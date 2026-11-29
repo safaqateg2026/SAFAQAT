@@ -9,7 +9,7 @@ const flowSeconds = 600;
 const registrationSeconds = 1800;
 const sessionSeconds = 3600;
 const encoder = new TextEncoder();
-const registrationRoles = new Set(["merchant", "supplier", "courier", "consumer"]);
+const registrationRoles = new Set(["merchant", "supplier", "courier", "consumer", "sales_representative", "factory"]);
 const validState = /^[a-f0-9]{64}$/;
 const stagingOrigin = "https://safaqat-testing.pages.dev";
 
@@ -56,7 +56,12 @@ async function start(request, env, now, redirectUri) {
       env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true")) {
     return response(400, { error: "invalid_request" });
   }
-  if (!mode && role && await pendingProof(request, env, now)) {
+  const pending = !mode && role && await pendingProof(request, env, now);
+  if (pending) {
+    if (pending.registration_role !== role) {
+      await env.DB.batch([env.DB.prepare("UPDATE subscriber_google_flow SET draft_role = ?1 WHERE browser_digest = ?2 AND expires_at > ?3")
+        .bind(role, pending.browser_digest, now)]);
+    }
     return response(303, { location: registrationLocation(role) });
   }
   if (mode === "restart") {
@@ -90,7 +95,7 @@ async function start(request, env, now, redirectUri) {
     ...invalidate,
     env.DB.prepare("DELETE FROM subscriber_google_flow WHERE expires_at <= ?1").bind(now),
     env.DB.prepare(`
-      INSERT INTO subscriber_google_flow (browser_digest, state_digest, nonce, verifier, expires_at, registration_role)
+      INSERT INTO subscriber_google_flow (browser_digest, state_digest, nonce, verifier, expires_at, draft_role)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6)
     `).bind(tokenDigest, stateDigest, nonce, verifier, now + flowSeconds, role),
   ]);
@@ -193,7 +198,7 @@ async function callback(request, env, now, redirectUri, fetcher, clock) {
     flow = await env.DB.prepare(`
       DELETE FROM subscriber_google_flow
       WHERE browser_digest = ?1 AND state_digest = ?2 AND verifier IS NOT NULL AND expires_at > ?3
-      RETURNING nonce, verifier, expires_at, registration_role
+      RETURNING nonce, verifier, expires_at, coalesce(draft_role, registration_role) AS registration_role
     `).bind(digest, await digestSessionToken(state), now).first();
   } catch {
     return failed("flow_storage");
@@ -259,6 +264,13 @@ async function completeGoogleCallback(env, { subject, email, state, nonce, role,
   }
 
   if (!enrollmentEnabled && env.PENDING_REGISTRATION_ENABLED !== "true") return failed("enrollment_disabled");
+  if (!role && enrollmentEnabled && env.APP_ORIGIN === stagingOrigin) {
+    const saved = await env.DB.prepare(`
+      SELECT role FROM subscriber_registration_draft WHERE subject = ?1 AND email = ?2
+      ORDER BY updated_at DESC, role LIMIT 1
+    `).bind(subject, email.toLowerCase()).first();
+    if (registrationRoles.has(saved?.role)) role = saved.role;
+  }
   const proof = await saveGoogleProof(env.DB, { state, nonce, subject, email, role, now: verifiedAt });
   return response(303, {
     location: role ? registrationLocation(role) : "/?google=registration_required",
@@ -270,7 +282,7 @@ async function saveGoogleProof(database, { state, nonce, subject, email, role = 
   const proof = await createSessionSecret();
   await database.prepare(`
     INSERT INTO subscriber_google_flow
-      (browser_digest, state_digest, nonce, verified_subject, verified_email, expires_at, registration_role)
+      (browser_digest, state_digest, nonce, verified_subject, verified_email, expires_at, draft_role)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
     RETURNING browser_digest
   `).bind(proof.tokenDigest, await digestSessionToken(state), nonce, subject, email,
@@ -305,12 +317,12 @@ async function enrollmentStatus(request, env, now) {
 async function pendingProof(request, env, now) {
   const token = readGoogleRegistrationCookie(request);
   const proof = token && await readGoogleProof(env.DB, token, now);
-  return proof && !proof.subscriber_id;
+  return proof && !proof.subscriber_id ? proof : null;
 }
 
 async function readGoogleProof(database, token, now) {
   return database.prepare(`
-    SELECT flow.verified_email, flow.expires_at, flow.registration_role, identity.subscriber_id
+    SELECT flow.browser_digest, flow.verified_email, flow.expires_at, coalesce(flow.draft_role, flow.registration_role) AS registration_role, identity.subscriber_id
     FROM subscriber_google_flow AS flow
     LEFT JOIN subscriber_google_identity AS identity ON identity.subject = flow.verified_subject
     WHERE flow.browser_digest = ?1 AND flow.expires_at > ?2

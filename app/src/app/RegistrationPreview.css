@@ -706,3 +706,96 @@
   color: white;
   opacity: 1;
 }
+
+.safaqat-dialog.safaqat-registration-dialog {
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 4% 3%, #6a1679, transparent 34%),
+    radial-gradient(ellipse at 100% 80%, #4e125b, transparent 36%), #23072f;
+  color: #fff5ff;
+}
+.safaqat-registration-dialog > :is(.safaqat-dialog-content) {
+  height: 100%;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0;
+}
+.safaqat-registration-dialog .safaqat-close {
+  inset-block-start: max(.35rem, env(safe-area-inset-top));
+  z-index: 2;
+  background: #441545;
+  border: 1px solid #9a5ba5;
+  border-radius: .7rem;
+  color: #ffdf8a;
+}
+.safaqat-registration-dialog .safaqat-dialog-content > :is(h2, p) {
+  position: absolute;
+  inset-inline-start: 1rem;
+  inset-block-start: max(.4rem, env(safe-area-inset-top));
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.safaqat-registration-dialog .safaqat-scroll-region {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+.safaqat-dialog.safaqat-registration-dialog .safaqat-scroll-viewport {
+  max-block-size: none;
+  scrollbar-color: #a055ac #2e0e3b;
+  scrollbar-width: thin;
+  padding: calc(2.9rem + env(safe-area-inset-top)) max(.75rem, env(safe-area-inset-right)) 1rem max(.75rem, env(safe-area-inset-left));
+}
+.safaqat-registration-dialog .safaqat-scroll-viewport > div {
+  max-width: 53rem;
+  margin-inline: auto;
+}
+.safaqat-registration-dialog .safaqat-scroll-dock {
+  min-height: 0;
+  padding-inline: 1rem;
+}
+.safaqat-registration-dialog .safaqat-scroll-top {
+  position: absolute;
+  inset-inline-end: max(.9rem, env(safe-area-inset-right));
+  inset-block-end: max(.65rem, env(safe-area-inset-bottom));
+}
+.safaqat-registration-dialog .safaqat-scroll-viewport > div {
+  padding-block-end: max(3.3rem, env(safe-area-inset-bottom));
+}
+.registration-otp-row {
+  grid-template-columns: minmax(0, 1fr) 44px auto;
+  direction: ltr;
+}
+.registration-otp-row > input {
+  font-size: clamp(1.35rem, 6vw, 1.9rem);
+  letter-spacing: .12em;
+  min-height: 52px;
+}
+.registration-otp-row > input::placeholder { font-size: .75rem; letter-spacing: 0; }
+.safaqat-registration .registration-otp-row > .registration-otp-paste {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: #ffce63;
+}
+
+.safaqat-registration-dialog .safaqat-scroll-viewport > div,
+.safaqat-registration-dialog .safaqat-registration,
+.safaqat-registration-dialog .safaqat-registration > *,
+.safaqat-registration-dialog .registration-step-content > * {
+  min-inline-size: 0;
+}
+.safaqat-registration-dialog .registration-step summary > strong,
+.safaqat-registration-dialog .registration-step-locked > strong {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

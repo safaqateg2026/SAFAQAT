@@ -148,7 +148,7 @@ test("visual acceptance fixture can render each vehicle through the production r
   assert.match(fixture, /const \[vehicleType, setVehicleType\] = useState\("car"\)/);
   assert.match(fixture, /value="rider"[\s\S]*value="car"[\s\S]*value="truck"[\s\S]*value="bicycle"/);
   assert.match(fixture, /initialVehicleType=\{vehicleType\}/);
-  assert.match(form, /useState\(initialVehicleType\)/);
+  assert.match(form, /useState\(fields\?\.vehicleType \?\? initialVehicleType\)/);
 });
 
 test("trusted OCR mappings remain locked and separate from manual plates", async () => {
