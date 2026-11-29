@@ -65,28 +65,28 @@ export default function MembershipUpgradePath({ language, children }: { language
     <MembershipCard language={language} name={progress.name} role={roles[progress.role][ar ? 0 : 1]}
       number={progress.membershipNumber} date={joiningDate} tier={{ id: progress.tier, label: label(progress.tier) }} />
     <section className="membership-path" aria-labelledby="membership-path-title" dir={ar ? "rtl" : "ltr"}>
-    <h2 id="membership-path-title">{ar ? "مسار ترقية العضوية" : "Membership upgrade path"}</h2>
-    <ol>
-      {(Object.keys(tiers) as Tier[]).map(tier => {
-        const current = tier === progress.tier;
-        const completed = progress.completedTiers.includes(tier);
-        const next = tier === progress.next?.tier;
-        const status = current ? (ar ? "العضوية الحالية" : "Current tier") :
-          completed ? (ar ? "مكتملة" : "Completed") :
-          next ? (ar ? "الترقية التالية" : "Next tier") : (ar ? "مغلقة" : "Locked");
-        return <li key={tier} data-tier={tier} data-state={current || completed ? "earned" : next ? "next" : "locked"}
-          aria-current={current ? "step" : undefined}>
-          <span className="membership-tier-icon" aria-hidden="true"><JourneyIcon name={current || completed ? "card" : next ? "star" : "lock"} /></span>
-          <strong>{label(tier)}</strong>
-          <small>{status}</small>
-        </li>;
-      })}
-    </ol>
-    {progress.next && <dl>
-      <div><dt>{ar ? "الهدف التالي" : "Next target"}</dt><dd>{value(progress.next.target)}</dd></div>
-      <div><dt>{ar ? "التقدم المؤهل" : "Eligible progress"}</dt><dd>{value(progress.eligibleProgress)}</dd></div>
-      <div><dt>{ar ? "المتبقي" : "Remaining"}</dt><dd>{value(progress.next.remaining)}</dd></div>
-    </dl>}
+      <h2 id="membership-path-title">{ar ? "مسار ترقية العضوية" : "Membership upgrade path"}</h2>
+      <ol>
+        {(Object.keys(tiers) as Tier[]).map(tier => {
+          const current = tier === progress.tier;
+          const completed = progress.completedTiers.includes(tier);
+          const next = tier === progress.next?.tier;
+          const status = current ? (ar ? "العضوية الحالية" : "Current tier") :
+            completed ? (ar ? "مكتملة" : "Completed") :
+            next ? (ar ? "الترقية التالية" : "Next tier") : (ar ? "مغلقة" : "Locked");
+          return <li key={tier} data-tier={tier} data-state={current || completed ? "earned" : next ? "next" : "locked"}
+            aria-current={current ? "step" : undefined}>
+            <span className="membership-tier-icon" aria-hidden="true"><JourneyIcon name={current || completed ? "card" : next ? "star" : "lock"} /></span>
+            <strong>{label(tier)}</strong>
+            <small>{status}</small>
+            {progress.next?.tier === tier && <span className="membership-next-target">{value(progress.next.target)}</span>}
+          </li>;
+        })}
+      </ol>
+      {progress.next && <dl>
+        <div><dt>{ar ? "التقدم المؤهل" : "Eligible progress"}</dt><dd>{value(progress.eligibleProgress)}</dd></div>
+        <div><dt>{ar ? "المتبقي" : "Remaining"}</dt><dd>{value(progress.next.remaining)}</dd></div>
+      </dl>}
     </section>
   </div>;
 }

@@ -79,3 +79,37 @@
 .membership-account [data-tier="gold"] { border-color: #ffd161; }
 .membership-account [data-tier="platinum"] { border-color: #a6e7f7; }
 .membership-account [data-tier="vip_success_partner"] { border-color: #ffb9fb; }
+
+.membership-path {
+  --tier-icon-size: clamp(2.2rem, 8vw, 5rem);
+  border-color: #e7a7f1;
+  box-shadow: inset 0 0 17px #ba67ba80, 0 0 12px #ef79e695;
+}
+.membership-path ol::before { inset-block-start: calc(var(--tier-icon-size) / 2); }
+.membership-tier-icon {
+  width: var(--tier-icon-size);
+  height: var(--tier-icon-size);
+  font-size: clamp(.85rem, 3vw, 1.8rem);
+  background: linear-gradient(150deg, #6a3878, #341341 72%);
+}
+.membership-path li strong {
+  max-inline-size: 100%;
+  display: grid;
+  place-items: center;
+  padding: .15rem .25rem;
+  border: 1px solid #a26aa8;
+  border-radius: 1rem;
+  background: linear-gradient(#68346e, #3a1845);
+}
+.membership-path li[data-state="earned"] strong { border-color: #ffd66e; }
+.membership-path li[data-state="next"] strong {
+  border-color: #efd8ff;
+  background: linear-gradient(#725d87, #3f3152);
+}
+.membership-next-target {
+  color: #ffdc85;
+  border: 1px solid #dba53d;
+  border-radius: .65rem;
+  padding: .16rem .22rem;
+  font-weight: 800;
+}

@@ -147,11 +147,12 @@ fieldset.registration-step-content {
   --card-gold: #ffdc8a;
   container-type: inline-size;
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(4rem, 1fr);
+  grid-template-columns: minmax(0, 2.15fr) minmax(4rem, 1fr);
   grid-template-rows: auto 1fr;
   align-items: center;
   gap: .5rem clamp(.55rem, 3vw, 1.5rem);
-  min-block-size: max(10rem, 30cqw);
+  aspect-ratio: 2.85;
+  min-block-size: 9rem;
   padding: clamp(.65rem, 2.8vw, 1.35rem);
   border: 2px solid var(--card-gold);
   border-radius: clamp(1.2rem, 4vw, 2.1rem);
@@ -198,7 +199,7 @@ fieldset.registration-step-content {
   grid-template-columns: max-content minmax(0, 1fr);
   gap: clamp(.24rem, 1cqw, .55rem);
   margin: 0 0 .35rem;
-  font-size: clamp(.65rem, 3.2cqw, 1.15rem);
+  font-size: clamp(.65rem, 3cqw, 1.15rem);
   text-align: start;
 }
 
