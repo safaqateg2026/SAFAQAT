@@ -132,7 +132,7 @@ export default function RegistrationDraft({ role, language, children }: {
 
   return <div ref={root}>
     {draft === undefined ? <p role="status">{ar ? "جارٍ استعادة التسجيل…" : "Restoring registration…"}</p> :
-      children(draft ?? undefined)}
+      draft && children(draft)}
     {(status === "offline" || status === "conflict" || draft === null) && <p role="status">
       {status === "conflict"
         ? (ar ? "تغيرت المسودة في جهاز أو تبويب آخر. أعد تحميل الصفحة لاستعادتها." : "This draft changed in another tab or device. Reload to restore it.")

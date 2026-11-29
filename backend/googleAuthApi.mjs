@@ -264,6 +264,13 @@ async function completeGoogleCallback(env, { subject, email, state, nonce, role,
   }
 
   if (!enrollmentEnabled && env.PENDING_REGISTRATION_ENABLED !== "true") return failed("enrollment_disabled");
+  if (!role && enrollmentEnabled && env.APP_ORIGIN === stagingOrigin) {
+    const saved = await env.DB.prepare(`
+      SELECT role FROM subscriber_registration_draft WHERE subject = ?1 AND email = ?2
+      ORDER BY updated_at DESC, role LIMIT 1
+    `).bind(subject, email.toLowerCase()).first();
+    if (registrationRoles.has(saved?.role)) role = saved.role;
+  }
   const proof = await saveGoogleProof(env.DB, { state, nonce, subject, email, role, now: verifiedAt });
   return response(303, {
     location: role ? registrationLocation(role) : "/?google=registration_required",

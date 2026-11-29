@@ -75,6 +75,7 @@ function registrationRole(value: string | null | undefined): RegistrationRole | 
   return value && Object.hasOwn(registrationMessages.en.title, value) ? value as RegistrationRole : undefined;
 }
 
+const resumeRoleKey = "safaqat-registration-role";
 const languageKey = "safaqat-language";
 const googleStagingOrigin = "https://safaqat-testing.pages.dev";
 
@@ -185,9 +186,18 @@ export default function SafaqatLanding() {
       controller = new AbortController();
       const { signal } = controller;
       const params = new URLSearchParams(window.location.search);
-      const role = registrationRole(params.get("registration"));
+      let role = registrationRole(params.get("registration"));
+      try {
+        if (role) localStorage.setItem(resumeRoleKey, role);
+        else if (initial && !params.has("google")) role = registrationRole(localStorage.getItem(resumeRoleKey));
+      } catch {
+        // The server still restores the enrollment while its Google proof is valid.
+      }
       const result = params.get("google");
-      if (initial && role) setDialog({ registration: role, title: "", description: "" });
+      if (initial && role) {
+        if (!params.has("registration")) window.history.replaceState(window.history.state, "", "/?registration=" + role);
+        setDialog({ registration: role, title: "", description: "" });
+      }
       if (initial && (result === "failed" || result === "signed_in")) {
         setDialog({ google: true, title: "", description: "" });
       }
@@ -286,6 +296,7 @@ export default function SafaqatLanding() {
     dialogRef.current.close();
     setDialog(null);
     if (window.location.origin === googleStagingOrigin) {
+      try { localStorage.removeItem(resumeRoleKey); } catch { /* Storage may be unavailable. */ }
       const url = new URL(window.location.href);
       url.searchParams.delete("registration");
       url.searchParams.delete("google");
@@ -384,6 +395,7 @@ export default function SafaqatLanding() {
                   onClick={() => {
                     if (window.location.origin === googleStagingOrigin) {
                       window.history.replaceState(window.history.state, "", "/?registration=" + role.id);
+                      try { localStorage.setItem(resumeRoleKey, role.id); } catch { /* Storage may be unavailable. */ }
                     }
                     setDialog({ title: "", description: "", registration: role.id });
                   }}
