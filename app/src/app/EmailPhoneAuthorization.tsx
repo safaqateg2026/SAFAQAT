@@ -78,7 +78,7 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
     const refresh = () => {
       if (document.visibilityState === "visible") {
         void recover(controller.signal).catch(() => {
-          if (!controller.signal.aborted) { setProgress(null); setStatus("error"); }
+          if (!controller.signal.aborted) setStatus("error");
         });
       }
     };
