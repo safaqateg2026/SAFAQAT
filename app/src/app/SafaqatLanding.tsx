@@ -1,0 +1,462 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePwaInstall, type InstallNotice } from "./usePwaInstall";
+import { landingMessages, type Language } from "./landingMessages";
+import { useStandaloneRootBack } from "./useStandaloneRootBack";
+import ScrollProgressRegion from "./ScrollProgressRegion";
+import RegistrationPreview, { type RegistrationRole } from "./RegistrationPreview";
+import { registrationMessages } from "./registrationMessages";
+import "./SafaqatLanding.css";
+
+const iconPaths = {
+  phone: "M15 3h18a5 5 0 0 1 5 5v32a5 5 0 0 1-5 5H15a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5zM20 8h8M20 40h8M24 16v16m-6-6 6 6 6-6",
+  download: "M24 4v27m-10-10 10 10 10-10M7 34v8h34v-8",
+};
+
+const roleArtwork = {
+  shop: (
+    <>
+      <path fill="#f0bb71" d="M13 23h54v22H13z" />
+      <path fill="#47bfe6" stroke="#432440" strokeWidth="2" d="M18 28h26v12H18z" />
+      <path stroke="#ddf9ff" strokeWidth="2" d="m20 38 9-9m1 9 9-9" />
+      <path fill="#713319" d="M51 27h11v18H51z" />
+      <path fill="#ff611c" d="M15 7h50l9 15a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z" />
+      <path fill="#fff2cd" d="M24 9h8l-3 16H17zm12 0h8l2 16H34zm12 0h8l7 16H51z" />
+      <path stroke="#ffec9d" strokeWidth="2" strokeLinecap="round" d="M16 8h48M12 45h56" />
+    </>
+  ),
+  factory: (
+    <>
+      <path fill="#ffac24" d="M49 7h9v23h-9zM62 4h9v26h-9z" />
+      <path stroke="#ffed96" strokeWidth="2" d="M49 11h9m4-3h9m-22 9h9m4-3h9" />
+      <path fill="#e8dbe5" d="M7 21 25 9v12L42 9v18h33v18H7z" />
+      <path fill="#ffa82d" d="M49 28h26v17H49z" />
+      <path fill="#3b76a6" d="M12 25h12v8H12zm17 0h12v8H29zm25 6h7v6h-7zm11 0h6v6h-6z" />
+      <path fill="#754c62" d="M15 37h18v8H15zm23 0h7v8h-7z" />
+      <path stroke="#fff0cb" strokeWidth="2" strokeLinecap="round" d="M7 45h68" />
+    </>
+  ),
+  home: (
+    <>
+      <path fill="#fdd691" d="M11 24 30 9l19 15v20H11z" />
+      <path fill="none" stroke="#ff6725" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" d="M7 25 30 6l23 19" />
+      <path fill="#6a301d" d="M25 29h11v15H25z" />
+      <path fill="#55c8ee" stroke="#8f3923" strokeWidth="1.5" d="M15 28h7v8h-7zm24 0h7v8h-7z" />
+      <path fill="#ff3e58" stroke="#ffcfbe" strokeWidth="2" d="M74 20c0 8-10 20-10 20S54 28 54 20a10 10 0 1 1 20 0z" />
+      <circle fill="#fff6e8" cx="64" cy="20" r="4" />
+      <path stroke="#86d34d" strokeWidth="3" strokeLinecap="round" d="M7 44h45" />
+    </>
+  ),
+  delivery: (
+    <>
+      <path stroke="#f675ff" strokeWidth="2" strokeLinecap="round" d="M3 21h12M1 29h10M5 36h8" />
+      <circle fill="#33213e" stroke="#e1d3e8" strokeWidth="2" cx="25" cy="39" r="6" />
+      <circle fill="#33213e" stroke="#e1d3e8" strokeWidth="2" cx="64" cy="39" r="6" />
+      <path fill="#ffc32b" d="M18 39c0-8 9-12 17-7h13l8-15h6l-5 13c11-3 15 2 15 9H56l-3-5-6 5z" />
+      <path fill="#ffab2b" stroke="#ffe29a" strokeWidth="1.5" d="M19 18h17v13H19z" />
+      <path fill="#292b62" d="m43 22 8 8-3 8h-6l3-8-9-5z" />
+      <path fill="#ff8b32" stroke="#fff0ad" strokeWidth="1.5" strokeLinejoin="round" d="m39 13 6 1 6 7 7 1-1 3-9-1-5-4-4 8-6-2z" />
+      <circle fill="#fdd6a3" cx="43" cy="9" r="5" />
+      <path fill="#ffcd23" d="M37 9a6 6 0 0 1 12 0h3v2H37z" />
+    </>
+  ),
+};
+
+const roles = [
+  { id: "merchant", icon: "shop" },
+  { id: "supplier", icon: "factory" },
+  { id: "courier", icon: "delivery" },
+  { id: "consumer", icon: "home" },
+] as const;
+
+const languageKey = "safaqat-language";
+const googleStagingOrigin = "https://safaqat-testing.pages.dev";
+
+type GoogleStatus = {
+  state: "pending_enrollment" | "signed_in";
+  email: string;
+  role?: RegistrationRole;
+  canRestartEnrollment?: boolean;
+  expiresIn: number;
+};
+
+const googleFailureCodes = new Set([
+  "access_denied", "account_unavailable", "browser_cookie", "embedded_browser",
+  "enrollment_disabled", "enrollment_storage", "flow_expired", "flow_state", "flow_storage",
+  "identity_invalid", "identity_keys", "identity_nonce", "provider_denied",
+  "status_cookie", "status_proof", "status_session", "status_storage", "status_unavailable",
+  "token_client", "token_exchange", "token_grant", "token_redirect", "token_response",
+]);
+const googleBrowserErrors = new Set(["browser_cookie", "embedded_browser", "status_cookie"]);
+
+const googleMessages = {
+  ar: {
+    title: "التحقق باستخدام Google",
+    loading: "جارٍ التحقق من نتيجة تسجيل الدخول…",
+    expired: "تعذر تأكيد تسجيل الدخول. حاول مرة أخرى.",
+    browser: "افتح صفقات في Chrome وابدأ تسجيل الدخول من جديد.",
+    code: "رمز التشخيص",
+    signedIn: "تم تسجيل الدخول باستخدام Google.",
+  },
+  en: {
+    title: "Google verification",
+    loading: "Checking your sign-in…",
+    expired: "We couldn’t confirm your sign-in. Please try again.",
+    browser: "Open SAFAQAT in Chrome and start Google sign-in again.",
+    code: "Diagnostic code",
+    signedIn: "You’re signed in with Google.",
+  },
+};
+
+function Icon({ name, className }: { name: keyof typeof iconPaths; className: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 48 48"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={iconPaths[name]} />
+    </svg>
+  );
+}
+
+const shareData = {
+  title: "صفقات - SAFAQAT",
+  url: "https://safaqat-59e.pages.dev/",
+};
+
+function copyWithSelection(text: string) {
+  const focused = document.activeElement;
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.readOnly = true;
+  field.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.append(field);
+  try {
+    field.focus({ preventScroll: true });
+    field.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    field.remove();
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+  }
+}
+
+export default function SafaqatLanding() {
+  const [dialog, setDialog] = useState<(InstallNotice & {
+    shareUrl?: string; registration?: RegistrationRole; google?: boolean;
+  }) | null>(null);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [googleStatus, setGoogleStatus] = useState<GoogleStatus | "loading" | "expired">("loading");
+  const [googleFailure, setGoogleFailure] = useState("");
+  const [embeddedAndroid, setEmbeddedAndroid] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState("");
+  const sharing = useRef(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [language, setLanguage] = useState<Language>("ar");
+  const messages = landingMessages[language];
+  const googleCopy = googleMessages[language];
+  const canRestartEnrollment = googleEnabled && typeof googleStatus === "object" &&
+    googleStatus.canRestartEnrollment === true;
+  const direction = language === "ar" ? "rtl" : "ltr";
+  const requestInstall = usePwaInstall(language);
+
+  useEffect(() => {
+    if (window.location.origin !== googleStagingOrigin) return;
+    let controller: AbortController;
+    let expiry: ReturnType<typeof setTimeout>;
+
+    async function recover(initial = false) {
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      const params = new URLSearchParams(window.location.search);
+      const role = roles.find(item => item.id === params.get("registration"))?.id;
+      const result = params.get("google");
+      if (initial && role) setDialog({ registration: role, title: "", description: "" });
+      if (initial && (result === "failed" || result === "signed_in")) {
+        setDialog({ google: true, title: "", description: "" });
+      }
+      if (initial && result === "failed") {
+        const reason = params.get("reason") ?? "";
+        if (googleFailureCodes.has(reason)) setGoogleFailure(reason);
+        setGoogleStatus("expired");
+      }
+
+      try {
+        const response = await fetch("/api/auth/google/status", {
+          cache: "no-store", signal,
+        });
+        if (!response.ok) {
+          const { reason } = await response.json();
+          if (!signal.aborted && result !== "failed") {
+            setGoogleFailure(googleFailureCodes.has(reason) ? reason : "status_unavailable");
+            setGoogleStatus("expired");
+          }
+          return;
+        }
+        const status: GoogleStatus = await response.json();
+        if (signal.aborted) return;
+        if (!Number.isInteger(status.expiresIn) || status.expiresIn < 1 || status.expiresIn > 1800) {
+          throw new Error("google_status_expired");
+        }
+        clearTimeout(expiry);
+        setGoogleStatus(status);
+        expiry = setTimeout(() => setGoogleStatus("expired"), status.expiresIn * 1000);
+        if (!role && result === "registration_required") {
+          const savedRole = roles.find(item => item.id === status.role)?.id;
+          if (savedRole) {
+            window.history.replaceState(window.history.state, "", "/?registration=" + savedRole);
+            setDialog({ registration: savedRole, title: "", description: "" });
+          }
+        }
+      } catch {
+        if (!signal.aborted && result !== "failed") {
+          setGoogleFailure("status_unavailable");
+          setGoogleStatus("expired");
+        }
+      }
+    }
+
+    const timer = window.setTimeout(() => {
+      setGoogleEnabled(true);
+      const agent = navigator.userAgent;
+      setEmbeddedAndroid(/Android/i.test(agent) && /; wv\b|FBAN\/|FBAV\/|Instagram/i.test(agent));
+      void recover(true);
+    }, 0);
+    const recheck = () => {
+      if (document.visibilityState === "visible") void recover();
+    };
+    const restorePage = (event: PageTransitionEvent) => {
+      if (event.persisted) void recover();
+    };
+    document.addEventListener("visibilitychange", recheck);
+    window.addEventListener("pageshow", restorePage);
+    return () => {
+      window.clearTimeout(timer);
+      clearTimeout(expiry);
+      controller?.abort();
+      document.removeEventListener("visibilitychange", recheck);
+      window.removeEventListener("pageshow", restorePage);
+    };
+  }, []);
+
+  useEffect(() => {
+    const restorePreference = window.setTimeout(() => {
+      try {
+        if (localStorage.getItem(languageKey) === "en") setLanguage("en");
+      } catch {
+        // Language can still be selected for this launch.
+      }
+    });
+    return () => window.clearTimeout(restorePreference);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.documentElement.dir = direction;
+  }, [language, direction]);
+
+  function toggleLanguage() {
+    const next = language === "ar" ? "en" : "ar";
+    setLanguage(next);
+    setShareFeedback("");
+    try {
+      localStorage.setItem(languageKey, next);
+    } catch {
+      // The selection still applies to this launch.
+    }
+  }
+
+  const closeDialog = useCallback(() => {
+    if (!dialogRef.current?.open) return;
+    dialogRef.current.close();
+    setDialog(null);
+    if (window.location.origin === googleStagingOrigin) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("registration");
+      url.searchParams.delete("google");
+      url.searchParams.delete("reason");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, []);
+  useStandaloneRootBack(closeDialog);
+
+  useEffect(() => {
+    if (dialog && !dialogRef.current?.open) {
+      dialogRef.current?.showModal();
+      if (dialogRef.current) dialogRef.current.scrollTop = 0;
+    }
+  }, [dialog]);
+
+  async function install() {
+    const notice = await requestInstall();
+    if (notice) setDialog(notice);
+  }
+
+  async function shareApp() {
+    if (sharing.current) return;
+    sharing.current = true;
+    setShareFeedback("");
+    try {
+      if (typeof navigator.share === "function") {
+        try {
+          await navigator.share({ ...shareData, text: messages.shareText });
+          return;
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") return;
+        }
+      }
+
+      let copied = false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(shareData.url);
+          copied = true;
+        }
+      } catch {
+        // Some preview origins or browsers only support copying a selection.
+      }
+      if (copied || copyWithSelection(shareData.url)) {
+        setShareFeedback(messages.copied);
+      } else {
+        setDialog({
+          title: messages.shareTitle,
+          description: messages.copyManually,
+          shareUrl: shareData.url,
+        });
+      }
+    } finally {
+      sharing.current = false;
+    }
+  }
+
+  return (
+    <main className="safaqat-landing" lang={language} dir={direction}>
+      <button type="button" className="safaqat-share" aria-label={messages.share} onClick={shareApp}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m8.7 10.6 6.6-3.7m-6.6 6.5 6.6 3.7" />
+          <circle cx="6.5" cy="12" r="2.5" />
+          <circle cx="17.5" cy="5.5" r="2.5" />
+          <circle cx="17.5" cy="18.5" r="2.5" />
+        </svg>
+      </button>
+      <button type="button" className="safaqat-language" aria-label={messages.language} lang={language === "ar" ? "en" : "ar"} onClick={toggleLanguage}>
+        <span lang="en">{language.toUpperCase()}</span>
+      </button>
+      <p role="status" className="safaqat-share-status">{shareFeedback}</p>
+      <div className="safaqat-content">
+        <header className="safaqat-brand">
+          <div className="safaqat-brand-mark">
+            {/* eslint-disable-next-line @next/next/no-img-element -- Preserve the original approved artwork. */}
+            <img src="/images/brand-original.png" width={1198} height={1193} alt="صفقات SAFAQAT" />
+            <p className="safaqat-slogan">{messages.slogan}</p>
+          </div>
+        </header>
+        <div className="safaqat-cart">
+          {/* eslint-disable-next-line @next/next/no-img-element -- Serve the original artwork on static hosting. */}
+          <img src="/images/cart-original.png" width={1179} height={1018} alt={messages.cart} />
+        </div>
+        <div className="safaqat-actions">
+          <section aria-labelledby="safaqat-role-heading">
+            <h2 id="safaqat-role-heading" className="safaqat-role-heading">{messages.roleHeading}</h2>
+            <div className="safaqat-roles">
+              {roles.map(role => (
+                <button
+                  key={role.id}
+                  type="button"
+                  className="safaqat-role"
+                  data-role={role.id}
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    if (window.location.origin === googleStagingOrigin) {
+                      window.history.replaceState(window.history.state, "", "/?registration=" + role.id);
+                    }
+                    setDialog({ title: "", description: "", registration: role.id });
+                  }}
+                >
+                  <svg className="safaqat-role-icon" viewBox="0 0 80 48" aria-hidden="true">
+                    {roleArtwork[role.icon]}
+                  </svg>
+                  <strong>{messages.roles[role.id][0]}</strong>
+                  <small>{messages.roles[role.id][1]}</small>
+                </button>
+              ))}
+            </div>
+          </section>
+          <button type="button" className="safaqat-download" onClick={install}>
+            <Icon name="download" className="safaqat-download-arrow" />
+            <span className="safaqat-download-text">
+              <strong>{messages.download}</strong>
+              <small>{messages.downloadSubtitle}</small>
+            </span>
+            <Icon name="phone" className="safaqat-download-phone" />
+          </button>
+        </div>
+      </div>
+      <dialog
+        ref={dialogRef}
+        className={dialog?.registration ? "safaqat-dialog safaqat-registration-dialog" : "safaqat-dialog"}
+        aria-labelledby="safaqat-dialog-title"
+        aria-describedby="safaqat-dialog-description"
+        onCancel={event => {
+          event.preventDefault();
+          closeDialog();
+        }}
+        onClick={event => {
+          if (event.target === event.currentTarget) closeDialog();
+        }}
+      >
+        <div className="safaqat-dialog-content">
+          <button type="button" className="safaqat-close" aria-label={messages.close} onClick={closeDialog}>
+            ×
+          </button>
+          <h2 id="safaqat-dialog-title">{dialog?.registration ? registrationMessages[language].title[dialog.registration] : dialog?.google ? googleCopy.title : dialog?.title}</h2>
+          <p id="safaqat-dialog-description" role={dialog?.google ? "status" : undefined}>
+            {dialog?.google ? (
+              googleStatus === "loading" ? googleCopy.loading :
+                googleStatus === "expired" ? googleCopy.expired : <>
+                  <bdi dir="ltr" style={{ overflowWrap: "anywhere" }}>{googleStatus.email}</bdi>
+                  <br />
+                  {googleStatus.state === "signed_in" && googleCopy.signedIn}
+                </>
+            ) : dialog?.registration ? registrationMessages[language].preview : dialog?.description}
+          </p>
+          {dialog?.google && googleStatus === "expired" && googleFailure && (
+            <p>
+              {googleBrowserErrors.has(googleFailure) && <>{googleCopy.browser}<br /></>}
+              {googleCopy.code} <code dir="ltr">{googleFailure}</code>
+            </p>
+          )}
+          {dialog?.registration && embeddedAndroid && <p>{googleCopy.browser}</p>}
+          {dialog?.registration && <ScrollProgressRegion
+            scrollLabel={registrationMessages[language].title[dialog.registration]}
+            topLabel={language === "ar" ? "العودة إلى الأعلى" : "Back to top"}>
+            <RegistrationPreview key={dialog.registration} role={dialog.registration} language={language}
+            googleEnabled={googleEnabled}
+            canRestartEnrollment={canRestartEnrollment}
+            verifiedEmail={typeof googleStatus === "object" ? googleStatus.email : undefined} />
+          </ScrollProgressRegion>}
+          {dialog?.shareUrl && (
+            <input className="safaqat-share-link" aria-label={messages.shareLink} dir="ltr" readOnly value={dialog.shareUrl} onFocus={event => event.currentTarget.select()} />
+          )}
+        </div>
+      </dialog>
+      {googleEnabled && dialog?.registration && <>
+        <form id="safaqat-google-sign-in" method="post" action={"/api/auth/google/start?role=" + dialog.registration} hidden />
+        <form id="safaqat-google-switch" method="post" action={"/api/auth/google/start?mode=switch&role=" + dialog.registration} hidden />
+        {canRestartEnrollment && (
+          <form id="safaqat-google-restart" method="post" action={"/api/auth/google/start?mode=restart&role=" + dialog.registration} hidden />
+        )}
+      </>}
+    </main>
+  );
+}

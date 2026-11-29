@@ -1,0 +1,213 @@
+import { reserveAuthAttempt } from "./authRateLimit.mjs";
+import { readGoogleRegistrationCookie } from "./googleRegistration.mjs";
+import { digestSessionToken, findActiveSession } from "./sessions.mjs";
+import { readSessionCookie } from "./sessionCookie.mjs";
+import { readBoundedBody } from "./providers/webhookSecurity.mjs";
+import { phoneEmailDeliveryConfigured, sendPhoneAuthorizationEmail } from "./providers/phoneAuthorizationEmail.mjs";
+
+const origin = "https://safaqat-testing.pages.dev";
+const prefix = "/api/auth/google/phone/";
+const encoder = new TextEncoder();
+const egyptianMobile = /^\+201[0125][0-9]{8}$/;
+const maxAttempts = 5;
+const resendSeconds = 60;
+const codeLifetimeSeconds = 120;
+const expiresAfterResend = codeLifetimeSeconds - resendSeconds;
+const daySeconds = 86400;
+const dailyRecipientLimit = 10;
+const dailyProjectLimit = 100;
+
+function json(status, body) {
+  return Response.json(body, {
+    status,
+    headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
+  });
+}
+
+async function proofForRequest(request, database, now) {
+  const token = readGoogleRegistrationCookie(request);
+  if (!token) return null;
+  const digest = await digestSessionToken(token);
+  const proof = await database.prepare(`
+    SELECT flow.verified_subject, flow.verified_email, flow.expires_at,
+      flow.email_authorized_phone, identity.subscriber_id, contact.phone AS contact_phone
+    FROM subscriber_google_flow AS flow
+    LEFT JOIN subscriber_google_identity AS identity ON identity.subject = flow.verified_subject
+    LEFT JOIN subscriber_email_authorized_phone AS contact ON contact.subscriber_id = identity.subscriber_id
+    WHERE flow.browser_digest = ?1 AND flow.expires_at > ?2
+      AND flow.verified_subject IS NOT NULL AND flow.verified_email IS NOT NULL
+  `).bind(digest, now).first();
+  if (!proof) return null;
+  let sessionDigest = null;
+  if (proof.subscriber_id) {
+    const session = readSessionCookie(request.headers.get("Cookie"));
+    const actor = await findActiveSession(database, session, now);
+    if (actor?.subscriberId !== proof.subscriber_id) return null;
+    sessionDigest = await digestSessionToken(session);
+  }
+  return { ...proof, digest, sessionDigest };
+}
+
+async function sign(key, fields) {
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(JSON.stringify(fields))));
+  return Array.from(signature, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function randomCode() {
+  const buffer = new Uint32Array(1);
+  do crypto.getRandomValues(buffer);
+  while (buffer[0] >= 4294000000);
+  return String(buffer[0] % 1000000).padStart(6, "0");
+}
+
+async function readBody(request) {
+  if (request.headers.get("Content-Type")?.split(";")[0].trim() !== "application/json") return null;
+  try {
+    const bytes = await readBoundedBody(request, 1024);
+    return bytes ? JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function progress(db, proof, now, deliveryReady) {
+  const challenge = await db.prepare(`
+    SELECT id, phone, attempts, resend_at, min(expires_at, resend_at + ?3) AS expires_at, sent_at
+    FROM subscriber_email_phone_challenge
+    WHERE flow_digest = ?1 AND min(expires_at, resend_at + ?3) > ?2 AND consumed_at IS NULL
+  `).bind(proof.digest, now, expiresAfterResend).first();
+  return {
+    deliveryReady,
+    authorizedPhone: proof.subscriber_id ? proof.contact_phone : proof.email_authorized_phone,
+    challenge: challenge && {
+      id: challenge.id, phone: challenge.phone, sent: challenge.sent_at !== null,
+      expiresIn: challenge.expires_at - now,
+      resendIn: Math.max(0, challenge.resend_at - now),
+      attemptsRemaining: maxAttempts - challenge.attempts,
+    },
+  };
+}
+
+async function start(db, env, proof, key, subject, phone, now, fetcher, clock) {
+  const existing = await db.prepare(`
+    SELECT resend_at FROM subscriber_email_phone_challenge WHERE subject_digest = ?1 AND resend_at > ?2
+  `).bind(subject, now).first();
+  if (existing) return json(429, { error: "resend_cooldown", retryAfter: existing.resend_at - now });
+  const limitSubject = await sign(key, ["phone-email-issue", proof.verified_email.toLowerCase()]);
+  if (!await reserveAuthAttempt(db, {
+    action: "challenge_issue", subjectDigest: limitSubject, now, windowSeconds: 3600, limit: 5,
+  })) return json(429, { error: "email_rate_limited" });
+
+  const recipientDay = await sign(key, ["phone-email-recipient-day", proof.verified_email.toLowerCase()]);
+  const projectDay = await sign(key, ["phone-email-project-day"]);
+  for (const [subjectDigest, limit] of [[recipientDay, dailyRecipientLimit], [projectDay, dailyProjectLimit]]) {
+    if (!await reserveAuthAttempt(db, {
+      action: "challenge_issue", subjectDigest, now, windowSeconds: daySeconds, limit,
+    })) return json(429, { error: "email_daily_limit", retryAfter: daySeconds - (now % daySeconds) });
+  }
+
+  const id = crypto.randomUUID();
+  const code = randomCode();
+  const digest = await sign(key, ["phone-email-code", id, phone, code]);
+  await db.batch([db.prepare("DELETE FROM subscriber_email_phone_challenge WHERE expires_at <= ?1 AND resend_at <= ?1")
+    .bind(now)]);
+  const row = await db.prepare(`
+    INSERT INTO subscriber_email_phone_challenge
+      (subject_digest, id, flow_digest, subscriber_id, phone, code_digest, resend_at, expires_at)
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (
+      SELECT 1 FROM subscriber_google_flow WHERE browser_digest = ?3 AND expires_at > ?9
+    )
+    ON CONFLICT (subject_digest) DO UPDATE SET id = excluded.id, flow_digest = excluded.flow_digest,
+      subscriber_id = excluded.subscriber_id, phone = excluded.phone, code_digest = excluded.code_digest,
+      resend_at = excluded.resend_at, expires_at = excluded.expires_at,
+      attempts = 0, sent_at = NULL, consumed_at = NULL
+    WHERE subscriber_email_phone_challenge.resend_at <= ?9
+    RETURNING id
+  `).bind(subject, id, proof.digest, proof.subscriber_id, phone, digest, now + resendSeconds,
+    Math.min(now + codeLifetimeSeconds, proof.expires_at), now).first();
+  if (!row) return json(429, { error: "resend_cooldown", retryAfter: resendSeconds });
+
+  try {
+    if (await sendPhoneAuthorizationEmail(env, { email: proof.verified_email, phone, code, id }, fetcher)) {
+      const sent = await db.prepare(`
+        UPDATE subscriber_email_phone_challenge SET sent_at = ?2
+        WHERE id = ?1 AND expires_at > ?2 RETURNING id
+      `).bind(id, clock()).first();
+      if (sent) return json(200, await progress(db, proof, clock(), true));
+    }
+  } catch { /* Provider details and confirmation code never reach logs or the response. */ }
+  return json(503, { error: "email_delivery_failed" });
+}
+
+async function confirm(db, proof, key, subject, input, now) {
+  const challenge = await db.prepare(`
+    SELECT phone FROM subscriber_email_phone_challenge
+    WHERE subject_digest = ?1 AND id = ?2 AND flow_digest = ?3
+  `).bind(subject, input.id, proof.digest).first();
+  if (!challenge) return json(422, { error: "code_invalid_or_expired" });
+  const digest = await sign(key, ["phone-email-code", input.id, challenge.phone, input.code]);
+  const updated = await db.prepare(`
+    UPDATE subscriber_email_phone_challenge SET attempts = attempts + 1,
+      consumed_at = CASE WHEN code_digest = ?5 THEN ?4 END
+    WHERE subject_digest = ?1 AND id = ?2 AND flow_digest = ?3 AND min(expires_at, resend_at + ?8) > ?4
+      AND sent_at IS NOT NULL AND consumed_at IS NULL AND attempts < 5
+      AND EXISTS (SELECT 1 FROM subscriber_google_flow WHERE browser_digest = ?3 AND expires_at > ?4)
+      AND ((subscriber_id IS NULL AND NOT EXISTS (
+        SELECT 1 FROM subscriber_google_identity WHERE subject = ?7
+      )) OR EXISTS (
+        SELECT 1 FROM subscriber_session AS session
+        JOIN subscriber ON subscriber.id = session.subscriber_id AND subscriber.state = 'active'
+        JOIN subscriber_google_identity AS identity ON identity.subscriber_id = subscriber.id AND identity.subject = ?7
+        WHERE session.subscriber_id = subscriber_email_phone_challenge.subscriber_id
+          AND session.token_digest = ?6 AND session.revoked_at IS NULL
+          AND session.expires_at > ?4 AND session.issued_at <= ?4
+      ))
+    RETURNING attempts, consumed_at
+  `).bind(subject, input.id, proof.digest, now, digest, proof.sessionDigest, proof.verified_subject, expiresAfterResend).first();
+  if (updated?.consumed_at != null) return json(200, await progress(db, {
+    ...proof, email_authorized_phone: challenge.phone, contact_phone: challenge.phone,
+  }, now, true));
+  return json(422, { error: "code_invalid_or_expired",
+    ...(updated && { attemptsRemaining: maxAttempts - updated.attempts }) });
+}
+
+export async function handleGooglePhoneAuthorization(request, env, {
+  fetcher = fetch, clock = () => Math.floor(Date.now() / 1000),
+} = {}) {
+  const url = new URL(request.url);
+  if (url.origin !== origin || env.APP_ORIGIN !== origin ||
+      env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true" || env.GOOGLE_AUTH_ENABLED !== "true" || env.ACCOUNTS_ENABLED !== "true" || !env.DB) {
+    return json(404, { error: "not_found" });
+  }
+  const action = url.pathname.slice(prefix.length);
+  if (!["status", "start", "confirm"].includes(action) || url.search) return json(404, { error: "not_found" });
+  if (request.method !== (action === "status" ? "GET" : "POST")) return json(405, { error: "method_not_allowed" });
+  const requestOrigin = request.headers.get("Origin");
+  if ((action !== "status" && requestOrigin !== origin) || (requestOrigin && requestOrigin !== origin)) {
+    return json(403, { error: "origin_denied" });
+  }
+
+  const now = clock();
+  const proof = await proofForRequest(request, env.DB, now);
+  if (!proof) return json(401, { error: "google_verification_required" });
+  const ready = phoneEmailDeliveryConfigured(env);
+  if (action === "status") return json(200, await progress(env.DB, proof, now, ready));
+  if (!ready) return json(503, { error: "email_delivery_unavailable" });
+
+  const input = await readBody(request);
+  if (!input || typeof input !== "object" || Array.isArray(input)) return json(400, { error: "invalid_request" });
+  const key = await crypto.subtle.importKey("raw",
+    Uint8Array.from(env.PHONE_EMAIL_CODE_HMAC_SECRET.match(/../g), byte => parseInt(byte, 16)),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const subject = await sign(key, ["phone-email-subject", proof.verified_subject]);
+
+  if (action === "start") {
+    if (Object.keys(input).length !== 1 || typeof input.phone !== "string" || !egyptianMobile.test(input.phone)) {
+      return json(400, { error: "invalid_phone" });
+    }
+    return start(env.DB, env, proof, key, subject, input.phone, now, fetcher, clock);
+  }
+  if (Object.keys(input).length !== 2 || typeof input.id !== "string" || !/^[a-f0-9-]{36}$/.test(input.id) ||
+      typeof input.code !== "string" || !/^[0-9]{6}$/.test(input.code)) return json(400, { error: "invalid_code" });
+  return confirm(env.DB, proof, key, subject, input, now);
+}
