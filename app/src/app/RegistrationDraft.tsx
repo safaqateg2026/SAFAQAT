@@ -43,6 +43,7 @@ export default function RegistrationDraft({ role, language, children }: {
   useEffect(() => {
     const form = root.current?.querySelector("form");
     if (!form || !draft) return;
+    const { scope, step: initialStep } = draft;
     const revision = { value: draft.revision };
     let timer = 0;
     let pending = "";
@@ -57,7 +58,7 @@ export default function RegistrationDraft({ role, language, children }: {
         if (field instanceof HTMLInputElement && names.has(field.name)) fields[field.name] = field.value;
       }
       const expanded = form.querySelector<HTMLDetailsElement>("details[open]:not([hidden])[data-step]");
-      return JSON.stringify({ fields, step: Number(expanded?.dataset.step ?? draft.step) });
+      return JSON.stringify({ fields, step: Number(expanded?.dataset.step ?? initialStep) });
     };
     sent = snapshot();
 
@@ -71,7 +72,7 @@ export default function RegistrationDraft({ role, language, children }: {
         const response = await fetch(url, {
           method: "POST", cache: "no-store", keepalive: true,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...JSON.parse(value), revision: revision.value, scope: draft.scope }),
+          body: JSON.stringify({ ...JSON.parse(value), revision: revision.value, scope }),
         });
         if (response.status === 409) {
           conflict = true;

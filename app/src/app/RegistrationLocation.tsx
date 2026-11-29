@@ -20,7 +20,7 @@ export default function RegistrationLocation({ language, initial }: { language: 
   const [accuracy, setAccuracy] = useState(Infinity);
   const [center, setCenter] = useState<Point>(initialCenter);
   const [pin, setPin] = useState<Point>();
-  const [confirmed, setConfirmed] = useState<{ point: Point; district: string }>(() => {
+  const [confirmed, setConfirmed] = useState<{ point: Point; district: string } | undefined>(() => {
     if (!initial?.latitude || !initial.longitude || !initial.districtCode) return undefined;
     const point = [Number(initial.longitude), Number(initial.latitude)] as Point;
     return point.every(Number.isFinite) ? { point, district: initial.districtCode } : undefined;
