@@ -11,6 +11,13 @@ type Progress = {
 };
 
 const route = "/api/auth/google/phone/";
+
+function normalizeCode(value: string) {
+  return value.normalize("NFKC")
+    .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16))
+    .replace(/[^0-9]/g, "")
+    .slice(0, 6);
+}
 const copy = {
   ar: {
     title: "تفويض رقم الهاتف عبر البريد الإلكتروني",
@@ -93,8 +100,10 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
   const number = locked ? authorized!.slice(3) : challenge && !editing ? challenge.phone.slice(3) : phone;
   const valid = /^1[0125][0-9]{8}$/.test(number);
 
+  const canConfirm = !busy && /^[0-9]{6}$/.test(code) && Boolean(challenge?.attemptsRemaining);
+
   async function submit(action: "start" | "confirm") {
-    if (!verified || !progress?.deliveryReady || busy) return;
+    if (!verified || !progress?.deliveryReady || busy || (action === "confirm" && !canConfirm)) return;
     setBusy(true);
     setStatus("");
     try {
@@ -138,10 +147,16 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
     <input type="hidden" name="phone" value={authorized ?? ""} />
     {showingCode && <div className="registration-gmail-row">
       <input type="text" inputMode="numeric" autoComplete="one-time-code" dir="ltr"
-        aria-label={text.code} disabled={busy || !challenge?.attemptsRemaining} placeholder={text.code} maxLength={6} value={code}
-        onChange={event => setCode(event.target.value.replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 1632)).replace(/[^0-9]/g, ""))} />
+        aria-label={text.code} disabled={busy || !challenge?.attemptsRemaining} placeholder={text.code} value={code}
+        onChange={event => setCode(normalizeCode(event.target.value))}
+        onKeyDown={event => {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            void submit("confirm");
+          }
+        }} />
       <button type="button" onClick={() => void submit("confirm")}
-        disabled={busy || !/^\d{6}$/.test(code) || !challenge?.attemptsRemaining}>{text.confirm}</button>
+        disabled={!canConfirm}>{text.confirm}</button>
     </div>}
     <p className="registration-integration-status" role="status">
       {status ? text[status] : !verified ? text.verifyGoogle : !progress ? text.loading :

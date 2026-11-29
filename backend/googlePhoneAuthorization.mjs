@@ -10,6 +10,9 @@ const prefix = "/api/auth/google/phone/";
 const encoder = new TextEncoder();
 const egyptianMobile = /^\+201[0125][0-9]{8}$/;
 const maxAttempts = 5;
+const resendSeconds = 60;
+const codeLifetimeSeconds = 120;
+const expiresAfterResend = codeLifetimeSeconds - resendSeconds;
 const daySeconds = 86400;
 const dailyRecipientLimit = 10;
 const dailyProjectLimit = 100;
@@ -69,10 +72,10 @@ async function readBody(request) {
 
 async function progress(db, proof, now, deliveryReady) {
   const challenge = await db.prepare(`
-    SELECT id, phone, attempts, resend_at, expires_at, sent_at
+    SELECT id, phone, attempts, resend_at, min(expires_at, resend_at + ?3) AS expires_at, sent_at
     FROM subscriber_email_phone_challenge
-    WHERE flow_digest = ?1 AND expires_at > ?2 AND consumed_at IS NULL
-  `).bind(proof.digest, now).first();
+    WHERE flow_digest = ?1 AND min(expires_at, resend_at + ?3) > ?2 AND consumed_at IS NULL
+  `).bind(proof.digest, now, expiresAfterResend).first();
   return {
     deliveryReady,
     authorizedPhone: proof.subscriber_id ? proof.contact_phone : proof.email_authorized_phone,
@@ -120,9 +123,9 @@ async function start(db, env, proof, key, subject, phone, now, fetcher, clock) {
       attempts = 0, sent_at = NULL, consumed_at = NULL
     WHERE subscriber_email_phone_challenge.resend_at <= ?9
     RETURNING id
-  `).bind(subject, id, proof.digest, proof.subscriber_id, phone, digest, now + 60,
-    Math.min(now + 600, proof.expires_at), now).first();
-  if (!row) return json(429, { error: "resend_cooldown", retryAfter: 60 });
+  `).bind(subject, id, proof.digest, proof.subscriber_id, phone, digest, now + resendSeconds,
+    Math.min(now + codeLifetimeSeconds, proof.expires_at), now).first();
+  if (!row) return json(429, { error: "resend_cooldown", retryAfter: resendSeconds });
 
   try {
     if (await sendPhoneAuthorizationEmail(env, { email: proof.verified_email, phone, code, id }, fetcher)) {
@@ -146,7 +149,7 @@ async function confirm(db, proof, key, subject, input, now) {
   const updated = await db.prepare(`
     UPDATE subscriber_email_phone_challenge SET attempts = attempts + 1,
       consumed_at = CASE WHEN code_digest = ?5 THEN ?4 END
-    WHERE subject_digest = ?1 AND id = ?2 AND flow_digest = ?3 AND expires_at > ?4
+    WHERE subject_digest = ?1 AND id = ?2 AND flow_digest = ?3 AND min(expires_at, resend_at + ?8) > ?4
       AND sent_at IS NOT NULL AND consumed_at IS NULL AND attempts < 5
       AND EXISTS (SELECT 1 FROM subscriber_google_flow WHERE browser_digest = ?3 AND expires_at > ?4)
       AND ((subscriber_id IS NULL AND NOT EXISTS (
@@ -160,7 +163,7 @@ async function confirm(db, proof, key, subject, input, now) {
           AND session.expires_at > ?4 AND session.issued_at <= ?4
       ))
     RETURNING attempts, consumed_at
-  `).bind(subject, input.id, proof.digest, now, digest, proof.sessionDigest, proof.verified_subject).first();
+  `).bind(subject, input.id, proof.digest, now, digest, proof.sessionDigest, proof.verified_subject, expiresAfterResend).first();
   if (updated?.consumed_at != null) return json(200, await progress(db, {
     ...proof, email_authorized_phone: challenge.phone, contact_phone: challenge.phone,
   }, now, true));

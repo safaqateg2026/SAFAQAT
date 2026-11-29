@@ -38,11 +38,20 @@ async function setup(t) {
     assert.equal(options.headers.Authorization, "Bearer mock-token");
     const { raw } = JSON.parse(options.body);
     assert.match(raw, /^[a-zA-Z0-9_-]+$/);
-    const [headers, encoded] = Buffer.from(raw, "base64url").toString().split("\r\n\r\n");
-    assert.match(headers, /^From: SAFAQAT <safaqat.eg2026@gmail.com>\r\nTo: <verified@example.test>\r\n/);
-    const message = Buffer.from(encoded, "base64").toString();
-    assert.match(message, /does not verify phone-number ownership/);
-    sent.push(message.match(/: ([0-9]{6})/)[1]);
+    const message = Buffer.from(raw, "base64url").toString();
+    assert.match(message, /^From: SAFAQAT <safaqat.eg2026@gmail.com>\r\nTo: <verified@example.test>\r\n/);
+    const boundary = message.match(/multipart\/alternative; boundary="([^"]+)"/)[1];
+    const [, plainPart, htmlPart] = message.split("--" + boundary);
+    const decode = part => Buffer.from(part.split("\r\n\r\n")[1], "base64").toString();
+    assert.match(plainPart, /Content-Type: text\/plain/);
+    assert.match(htmlPart, /Content-Type: text\/html/);
+    const code = decode(plainPart);
+    const html = decode(htmlPart);
+    assert.match(code, /^[0-9]{6}$/);
+    assert.ok(html.includes(`>${code}</span>`));
+    assert.equal(html.match(/class="safaqat-code"/g).length, 1);
+    assert.doesNotMatch(html, /<script|<button/);
+    sent.push(code);
     return Response.json({}, { status: deliveryStatus });
   };
   async function proof(browser = "a", subject = "subject", email = "verified@example.test") {
@@ -88,7 +97,7 @@ test("cooldown, browser binding, attempt exhaustion, expiration and single-use c
   const first = await (await call("start", { phone })).json();
   assert.equal(first.challenge.phone, phone);
   assert.equal(first.challenge.resendIn, 60);
-  assert.equal(first.challenge.expiresIn, 600);
+  assert.equal(first.challenge.expiresIn, 120);
   assert.equal(first.challenge.attemptsRemaining, 5);
   assert.equal("code" in first.challenge, false);
   assert.equal((await call("start", { phone: otherPhone }, { Cookie: another })).status, 429);
@@ -103,7 +112,11 @@ test("cooldown, browser binding, attempt exhaustion, expiration and single-use c
   const second = await (await call("start", { phone: otherPhone })).json();
   assert.notEqual(second.challenge.id, first.challenge.id);
   assert.equal((await call("confirm", { id: first.challenge.id, code: sent[0] })).status, 422);
-  advance(600);
+  advance(119);
+  assert.equal((await (await call("status")).json()).challenge.expiresIn, 1);
+  // A challenge created by the previous release still expires at the new boundary.
+  sql.prepare("UPDATE subscriber_email_phone_challenge SET expires_at = expires_at + 480 WHERE id = ?").run(second.challenge.id);
+  advance(1);
   assert.equal((await call("confirm", { id: second.challenge.id, code: sent[1] })).status, 422);
   const third = await (await call("start", { phone: otherPhone })).json();
   const body = { id: third.challenge.id, code: sent[2] };

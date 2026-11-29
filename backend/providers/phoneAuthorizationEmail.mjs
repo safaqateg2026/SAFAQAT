@@ -1,3 +1,5 @@
+import { phoneAuthorizationCard } from "./phoneAuthorizationCard.mjs";
+
 const sender = "safaqat.eg2026@gmail.com";
 const sendScope = "https://www.googleapis.com/auth/gmail.send";
 const tokenUrl = "https://oauth2.googleapis.com/token";
@@ -39,24 +41,25 @@ export async function sendPhoneAuthorizationEmail(env, { email, phone, code, id 
       typeof token.access_token !== "string" || !/^[A-Za-z0-9._~+/-]+=*$/.test(token.access_token)) return false;
 
   const subject = base64Utf8("صفقات | SAFAQAT mobile-number authorization");
-  const body = base64Utf8([
-    `رمز تفويض رقم الهاتف ${phone}: ${code}`,
-    "الرمز صالح لمدة تصل إلى 10 دقائق. هذا التفويض عبر البريد الإلكتروني ولا يثبت ملكية الرقم.",
+  const boundary = "safaqat-" + id;
+  const mimePart = (type, content) => [
+    "--" + boundary,
+    `Content-Type: text/${type}; charset=UTF-8`,
+    "Content-Transfer-Encoding: base64",
     "",
-    `Authorization code for ${phone}: ${code}`,
-    "This code expires within 10 minutes. Email authorization does not verify phone-number ownership.",
-    "If you did not request this code, ignore this message.",
-  ].join("\r\n")).match(/.{1,76}/g).join("\r\n");
+    base64Utf8(content).match(/.{1,76}/g).join("\r\n"),
+  ];
   const message = [
     `From: SAFAQAT <${sender}>`,
     `To: <${email}>`,
     `Subject: =?UTF-8?B?${subject}?=`,
     `Message-ID: <${id}@safaqat-testing.pages.dev>`,
     "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=UTF-8",
-    "Content-Transfer-Encoding: base64",
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
     "",
-    body,
+    ...mimePart("plain", code),
+    ...mimePart("html", phoneAuthorizationCard(code)),
+    "--" + boundary + "--",
     "",
   ].join("\r\n");
   const raw = base64Utf8(message).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
