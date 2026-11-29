@@ -787,3 +787,15 @@
   padding: 0;
   color: #ffce63;
 }
+
+.safaqat-registration-dialog .safaqat-scroll-viewport > div,
+.safaqat-registration-dialog .safaqat-registration,
+.safaqat-registration-dialog .safaqat-registration > *,
+.safaqat-registration-dialog .registration-step-content > * {
+  min-inline-size: 0;
+}
+.safaqat-registration-dialog .registration-step summary > strong,
+.safaqat-registration-dialog .registration-step-locked > strong {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
