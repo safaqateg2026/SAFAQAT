@@ -7,7 +7,7 @@ import MembershipUpgradePath from "./MembershipUpgradePath";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { memo, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import { memo, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { categories, copy, labels, products, roles, type Language, type Product, type Section } from "./content";
 import Selection from "./Selection";
 import "./marketplace.css";
@@ -79,6 +79,7 @@ function RouteQuery({ onChange }: { onChange: (params: string) => void }) {
 }
 
 export default function Marketplace({ section, governorates }: { section: View; governorates?: GovernorateOption[] }) {
+  const menuRef = useRef<HTMLDetailsElement>(null);
   const [lang, setLang] = useState<Language>("ar");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
@@ -299,11 +300,21 @@ export default function Marketplace({ section, governorates }: { section: View; 
     }
   }
 
+  function dismissMenu() {
+    const menu = menuRef.current;
+    if (!menu) return;
+    menu.open = false;
+    menu.querySelector("summary")?.focus({ preventScroll: true });
+  }
+
   const hasScrollControl = ["dashboard", "categories", "products", "account"].includes(section);
   return <div className="mp" data-scroll-control={hasScrollControl} lang={lang} dir={lang === "ar" ? "rtl" : "ltr"}>
     <Suspense fallback={null}><RouteQuery onChange={applyQuery} /></Suspense>
     <header className="mp-header"><div>
-      <details className="mp-menu"><summary aria-label={t(copy.menu)}><Icon name="menu" /></summary>
+      <details className="mp-menu" ref={menuRef} onKeyDown={event => {
+        if (event.key === "Escape" && event.currentTarget.open) dismissMenu();
+      }}><summary aria-label={t(copy.menu)}><Icon name="menu" /></summary>
+        <button className="mp-menu-dismiss" type="button" onClick={dismissMenu} aria-label={lang === "ar" ? "إغلاق القائمة" : "Close menu"} />
         <nav><a href="/">{t(copy.back)}</a>{(["roles", "coverage", "nearby"] as const).map(view => <Link prefetch={false} href={href(view)} key={view}>{t(labels[view])}</Link>)}</nav>
       </details>
       <Link prefetch={false} className="mp-brand" href={root}><Icon name="cart" /><span>صفقات <bdi>SAFAQAT</bdi></span></Link>

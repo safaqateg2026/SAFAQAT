@@ -160,6 +160,13 @@ export default function SafaqatLanding() {
     shareUrl?: string; registration?: RegistrationRole; google?: boolean;
   }) | null>(null);
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [googleCheck, setGoogleCheck] = useState(0);
+  const [googleChecking, setGoogleChecking] = useState(false);
+
+  function checkGoogleAvailability() {
+    setGoogleChecking(true);
+    setGoogleCheck(attempt => attempt + 1);
+  }
   const [ownerEntry, setOwnerEntry] = useState("");
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus | "loading" | "expired">("loading");
   const [googleFailure, setGoogleFailure] = useState("");
@@ -254,6 +261,8 @@ export default function SafaqatLanding() {
         void recover(true);
       } catch {
         // An unavailable capability endpoint leaves enrollment gated.
+      } finally {
+        if (!configRequest.signal.aborted) setGoogleChecking(false);
       }
     }
     void configure();
@@ -272,7 +281,7 @@ export default function SafaqatLanding() {
       document.removeEventListener("visibilitychange", recheck);
       window.removeEventListener("pageshow", restorePage);
     };
-  }, []);
+  }, [googleCheck]);
 
   useEffect(() => {
     const restorePreference = window.setTimeout(() => {
@@ -477,6 +486,7 @@ export default function SafaqatLanding() {
               </RegistrationDraft> :
               <RegistrationPreview key={dialog.registration + ":" + (verifiedEmail ?? "")}
                 role={dialog.registration} language={language} googleEnabled={googleEnabled}
+                onCheckGoogle={checkGoogleAvailability} googleChecking={googleChecking}
                 canRestartEnrollment={canRestartEnrollment} embeddedAndroid={embeddedAndroid} verifiedEmail={typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" && googleStatus.role !== dialog.registration ? undefined : verifiedEmail} />
           )}
           {dialog?.shareUrl && (

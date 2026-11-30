@@ -214,9 +214,9 @@ export function PhoneVerification({ language, locked = false }: { language: Lang
   </section>;
 }
 
-export function GmailVerification({ language, optional = false, googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false }: {
-  language: Language; optional?: boolean; googleEnabled?: boolean; verifiedEmail?: string;
-  canRestartEnrollment?: boolean;
+export function GmailVerification({ language, googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false, onCheckGoogle, googleChecking = false }: {
+  language: Language; googleEnabled?: boolean; verifiedEmail?: string;
+  canRestartEnrollment?: boolean; onCheckGoogle?: () => void; googleChecking?: boolean;
 }) {
   const copy = registrationMessages[language];
   const ar = language === "ar";
@@ -241,37 +241,17 @@ export function GmailVerification({ language, optional = false, googleEnabled = 
     </button>}
   </section>;
   return <section className="registration-contact-section" aria-label={copy.gmailVerification}>
-    {optional && <div style={{
-      border: "1px solid rgba(235,190,80,.45)",
-      borderRadius: 12,
-      padding: 12,
-      marginBottom: 10,
-      background: "rgba(235,190,80,.06)"
-    }}>
-      <strong style={{ color: "#f5ce73" }}>
-        {language === "ar" ? "أمان إضافي لحسابك (اختياري)" : "Extra account protection (optional)"}
-      </strong>
-      <p style={{ fontSize: 13, lineHeight: 1.7, margin: "6px 0" }}>
-        {language === "ar"
-          ? "إضافة بريدك الإلكتروني تعزز حماية حسابك وتسهّل استعادته في حالة فقدان الوصول إليه."
-          : "Adding your email strengthens account protection and makes recovery easier."}
-      </p>
-      <small>
-        {language === "ar"
-          ? "يمكنك إضافته لاحقًا من إعدادات حسابك."
-          : "You can add it later in your account settings."}
-      </small>
-    </div>}
-    <div className="registration-gmail-row">
-      <button type="button" className="registration-google-button" disabled aria-describedby="gmail-unavailable">
-        <GoogleMark />
-        <span className="plate-visually-hidden">{language === "ar" ? "المتابعة باستخدام Google" : "Continue with Google"}</span>
-      </button>
-      <input name="email" type="email" autoComplete="email" maxLength={254}
-        data-email-optional={optional} dir="ltr" placeholder={copy.email} aria-label={optional ? copy.optionalEmail : copy.email} />
-      <button type="button" disabled>{copy.verifyEmail}</button>
-      <ContextHelp label={copy.help} text={copy.emailVerificationHelp} />
-    </div>
-    <p id="gmail-unavailable" className="registration-integration-status" role="note">{copy.emailVerificationUnavailable}</p>
+    <button type="button" className="registration-google-button" disabled aria-describedby="gmail-unavailable">
+      <GoogleMark />{ar ? "المتابعة باستخدام Google" : "Continue with Google"}
+    </button>
+    <p id="gmail-unavailable" className="registration-integration-status" role="status">
+      {googleChecking
+        ? (ar ? "جارٍ التحقق من إتاحة التسجيل…" : "Checking enrollment availability…")
+        : (ar ? "التسجيل العام غير متاح حاليًا. يلزم توثيق البريد عبر Google قبل إدخال رقم الهاتف."
+          : "Public enrollment is currently closed. Verify your Google email before entering your mobile number.")}
+    </p>
+    {onCheckGoogle && <button type="button" disabled={googleChecking} onClick={onCheckGoogle}>
+      {ar ? "تحقق من إتاحة التسجيل" : "Check enrollment availability"}
+    </button>}
   </section>;
 }

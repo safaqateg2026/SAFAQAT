@@ -28,9 +28,9 @@ const vehicleTypes = (language: Language) => {
   ];
 };
 
-export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false, draft, preview = false, embeddedAndroid = false }: {
+export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false, draft, preview = false, embeddedAndroid = false, onCheckGoogle, googleChecking }: {
   role: RegistrationRole; language: Language; initialVehicleType?: string; googleEnabled?: boolean; verifiedEmail?: string;
-  canRestartEnrollment?: boolean; draft?: Draft; preview?: boolean; embeddedAndroid?: boolean;
+  canRestartEnrollment?: boolean; draft?: Draft; preview?: boolean; embeddedAndroid?: boolean; onCheckGoogle?: () => void; googleChecking?: boolean;
 }) {
   const copy = registrationMessages[language];
   const ar = language === "ar";
@@ -173,10 +173,8 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const stages = [
     step(1, emailLabel, <fieldset className="registration-section registration-gmail-section">
       <legend>{ar ? "توثيق البريد الإلكتروني عبر Google (مطلوب)" : "Google email verification (required)"}</legend>
-      {googleEnabled ? <GmailVerification language={language} googleEnabled
-        verifiedEmail={verifiedEmail} canRestartEnrollment={canRestartEnrollment} /> :
-        <p role="status">{ar ? "التسجيل العام غير متاح حاليًا. يبدأ التسجيل بتوثيق البريد عبر Google قبل تفويض رقم الهاتف."
-          : "Public enrollment is currently closed. Google email verification is required before email-based mobile authorization."}</p>}
+      <GmailVerification language={language} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail}
+        canRestartEnrollment={canRestartEnrollment} onCheckGoogle={onCheckGoogle} googleChecking={googleChecking} />
       {embeddedAndroid && <p role="note">{ar ? "افتح الصفحة في متصفح هاتفك لمتابعة توثيق Google." : "Open this page in your phone browser to continue Google verification."}</p>}
     </fieldset>),
     step(2, phoneLabel, <fieldset className="registration-section registration-phone-section">
