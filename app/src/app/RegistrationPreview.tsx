@@ -172,9 +172,11 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const step = (index: number, title: string, content: React.ReactNode) => ({ index, title, content });
   const stages = [
     step(1, emailLabel, <fieldset className="registration-section registration-gmail-section">
-      <legend>{googleEnabled ? (language === "ar" ? "توثيق البريد الإلكتروني (مطلوب)" : "Email verification (required)") : copy.gmailVerification}</legend>
-      <GmailVerification language={language} googleEnabled={googleEnabled}
-        verifiedEmail={verifiedEmail} canRestartEnrollment={canRestartEnrollment} />
+      <legend>{ar ? "توثيق البريد الإلكتروني عبر Google (مطلوب)" : "Google email verification (required)"}</legend>
+      {googleEnabled ? <GmailVerification language={language} googleEnabled
+        verifiedEmail={verifiedEmail} canRestartEnrollment={canRestartEnrollment} /> :
+        <p role="status">{ar ? "التسجيل العام غير متاح حاليًا. يبدأ التسجيل بتوثيق البريد عبر Google قبل تفويض رقم الهاتف."
+          : "Public enrollment is currently closed. Google email verification is required before email-based mobile authorization."}</p>}
       {embeddedAndroid && <p role="note">{ar ? "افتح الصفحة في متصفح هاتفك لمتابعة توثيق Google." : "Open this page in your phone browser to continue Google verification."}</p>}
     </fieldset>),
     step(2, phoneLabel, <fieldset className="registration-section registration-phone-section">
@@ -313,8 +315,8 @@ export default function RegistrationPreview({ role, language, initialVehicleType
     </nav>
     <div className="registration-stage-scroll" ref={viewport} role="region" aria-label={label} tabIndex={0}>
       <div className="registration-stage-width" ref={scrollContent}>
-        {(googleEnabled || preview) && <MembershipCard language={language} role={copy.title[role]}
-          name={businessName.trim() || name.trim()} />}
+        <MembershipCard language={language} role={copy.title[role]}
+          name={businessName.trim() || name.trim()} />
         <header className="registration-stage-header">
           <p aria-live="polite">{ar ? `${verifiedSteps} من ${finalStep} مكتملة` : `${verifiedSteps} of ${finalStep} completed`}</p>
           <h3 ref={heading} tabIndex={-1} id="registration-current-stage">{currentStage?.title}</h3>

@@ -8,6 +8,7 @@ import RegistrationDraft from "./RegistrationDraft";
 import RegistrationPreview, { type RegistrationRole } from "./RegistrationPreview";
 import { registrationMessages } from "./registrationMessages";
 import "./SafaqatLanding.css";
+import "./ProductionLandingArtwork.css";
 
 const iconPaths = {
   phone: "M15 3h18a5 5 0 0 1 5 5v32a5 5 0 0 1-5 5H15a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5zM20 8h8M20 40h8M24 16v16m-6-6 6 6 6-6",
@@ -391,6 +392,11 @@ export default function SafaqatLanding() {
           <img src="/images/cart-original.png" width={1179} height={1018} alt={messages.cart} />
         </div>
         <div className="safaqat-actions">
+          <button type="button" className="safaqat-guest"
+            aria-label={language === "ar" ? "دخول الزوار" : "Continue as a guest"}
+            onClick={() => window.location.assign(new URL("/marketplace/", window.location.origin))}>
+            {language === "ar" ? "دخول الزوار" : "Continue as a guest"}
+          </button>
           <section aria-labelledby="safaqat-role-heading">
             <h2 id="safaqat-role-heading" className="safaqat-role-heading">{messages.roleHeading}</h2>
             <div className="safaqat-roles">
