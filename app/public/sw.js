@@ -1,5 +1,5 @@
 /* Keep application navigation network-first and cache only the versioned splash and offline notice. */
-const CACHE = "safaqat-offline-v8";
+const CACHE = "safaqat-offline-v9";
 const OFFLINE = "/offline.html";
 const SPLASH = "/images/safaqat-luminous-v4.webp";
 
@@ -30,7 +30,10 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || event.request.method !== "GET") return;
-  if (url.pathname.startsWith("/api/auth/google/")) return;
+  if (url.pathname.startsWith("/api/auth/google/") ||
+      url.pathname === "/confirm-phone/" || url.pathname === "/owner-registration-test/" ||
+      url.searchParams.has("owner-test") || url.searchParams.has("registration") ||
+      url.searchParams.has("google")) return;
   if (url.pathname === SPLASH && !url.search) {
     event.respondWith(caches.open(CACHE).then(async (cache) =>
       (await cache.match(SPLASH)) || fetch(event.request)));

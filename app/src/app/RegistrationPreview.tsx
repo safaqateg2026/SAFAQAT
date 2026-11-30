@@ -67,6 +67,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const [sectionStatus, setSectionStatus] = useState<Record<string, string>>({});
   const [requestedStep, setRequestedStep] = useState<number>();
   const [accepted, setAccepted] = useState(false);
+  const [completionMessage, setCompletionMessage] = useState("");
   const previousAuthorizedPhone = useRef<string>(null);
   const onPhoneAuthorized = useCallback((phone: string | null) => {
     if (phone) {
@@ -275,9 +276,16 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         <label><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} />
           {ar ? "أوافق على جميع الشروط والأحكام والسياسات المذكورة أعلاه"
             : "I agree to all the terms and policies listed above."}</label>
-        <button type="button" className="registration-confirm-basics" disabled>
+        <button type="button" className="registration-confirm-basics" aria-describedby="registration-completion-status"
+          onClick={() => setCompletionMessage(!accepted
+            ? (ar ? "راجع السياسات وحدد الموافقة أولًا." : "Review and select the agreement first.")
+            : firstIncomplete < finalStep
+              ? (ar ? "أكمل خطوات التحقق الإلزامية أولًا." : "Complete the required verification steps first.")
+              : (ar ? "إرسال التسجيل مغلق حتى اعتماد السياسات ومتطلبات التفعيل."
+                : "Submission remains closed pending approved policies and activation requirements."))}>
           {ar ? "تأكيد الموافقة وإنهاء التسجيل" : "Confirm Agreement and Complete Registration"}
         </button>
+        <p id="registration-completion-status" role="status">{completionMessage}</p>
       </fieldset>
     </>),
   ].filter(stage => stage !== null);

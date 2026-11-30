@@ -159,6 +159,7 @@ export default function SafaqatLanding() {
     shareUrl?: string; registration?: RegistrationRole; google?: boolean;
   }) | null>(null);
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [ownerEntry, setOwnerEntry] = useState("");
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus | "loading" | "expired">("loading");
   const [googleFailure, setGoogleFailure] = useState("");
   const [embeddedAndroid, setEmbeddedAndroid] = useState(false);
@@ -245,6 +246,7 @@ export default function SafaqatLanding() {
         const response = await fetch("/api/auth/google/config", { cache: "no-store", signal: configRequest.signal });
         if (!response.ok || (await response.json()).enrollmentEnabled !== true || configRequest.signal.aborted) return;
         enrollmentEnabled = true;
+        setOwnerEntry(document.querySelector<HTMLMetaElement>('meta[name="safaqat-owner-entry"]')?.content ?? "");
         setGoogleEnabled(true);
         const agent = navigator.userAgent;
         setEmbeddedAndroid(/Android/i.test(agent) && /; wv\b|FBAN\/|FBAV\/|Instagram/i.test(agent));
@@ -477,7 +479,9 @@ export default function SafaqatLanding() {
         </div>
       </dialog>
       {googleEnabled && dialog?.registration && <>
-        <form id="safaqat-google-sign-in" method="post" action={"/api/auth/google/start?role=" + dialog.registration} hidden />
+        <form id="safaqat-google-sign-in" method="post" action={ownerEntry ? "/?owner-test=1&role=" + dialog.registration : "/api/auth/google/start?role=" + dialog.registration} hidden>
+          {ownerEntry && <input name="entry" type="hidden" value={ownerEntry} />}
+        </form>
         <form id="safaqat-google-switch" method="post" action={"/api/auth/google/start?mode=switch&role=" + dialog.registration} hidden />
         {canRestartEnrollment && (
           <form id="safaqat-google-restart" method="post" action={"/api/auth/google/start?mode=restart&role=" + dialog.registration} hidden />
