@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePwaInstall, type InstallNotice } from "./usePwaInstall";
 import { landingMessages, type Language } from "./landingMessages";
 import { useStandaloneRootBack } from "./useStandaloneRootBack";
-import ScrollProgressRegion from "./ScrollProgressRegion";
 import RegistrationDraft from "./RegistrationDraft";
 import RegistrationPreview, { type RegistrationRole } from "./RegistrationPreview";
 import { registrationMessages } from "./registrationMessages";
@@ -77,7 +76,6 @@ function registrationRole(value: string | null | undefined): RegistrationRole | 
 
 const resumeRoleKey = "safaqat-registration-role";
 const languageKey = "safaqat-language";
-const googleStagingOrigin = "https://safaqat-testing.pages.dev";
 
 type GoogleStatus = {
   state: "pending_enrollment" | "signed_in";
@@ -177,8 +175,9 @@ export default function SafaqatLanding() {
   const requestInstall = usePwaInstall(language);
 
   useEffect(() => {
-    if (window.location.origin !== googleStagingOrigin) return;
     let controller: AbortController;
+    let enrollmentEnabled = false;
+    const configRequest = new AbortController();
     let expiry: ReturnType<typeof setTimeout>;
 
     async function recover(initial = false) {
@@ -241,22 +240,30 @@ export default function SafaqatLanding() {
       }
     }
 
-    const timer = window.setTimeout(() => {
-      setGoogleEnabled(true);
-      const agent = navigator.userAgent;
-      setEmbeddedAndroid(/Android/i.test(agent) && /; wv\b|FBAN\/|FBAV\/|Instagram/i.test(agent));
-      void recover(true);
-    }, 0);
+    async function configure() {
+      try {
+        const response = await fetch("/api/auth/google/config", { cache: "no-store", signal: configRequest.signal });
+        if (!response.ok || (await response.json()).enrollmentEnabled !== true || configRequest.signal.aborted) return;
+        enrollmentEnabled = true;
+        setGoogleEnabled(true);
+        const agent = navigator.userAgent;
+        setEmbeddedAndroid(/Android/i.test(agent) && /; wv\b|FBAN\/|FBAV\/|Instagram/i.test(agent));
+        void recover(true);
+      } catch {
+        // An unavailable capability endpoint leaves enrollment gated.
+      }
+    }
+    void configure();
     const recheck = () => {
-      if (document.visibilityState === "visible") void recover();
+      if (enrollmentEnabled && document.visibilityState === "visible") void recover();
     };
     const restorePage = (event: PageTransitionEvent) => {
-      if (event.persisted) void recover();
+      if (enrollmentEnabled && event.persisted) void recover();
     };
     document.addEventListener("visibilitychange", recheck);
     window.addEventListener("pageshow", restorePage);
     return () => {
-      window.clearTimeout(timer);
+      configRequest.abort();
       clearTimeout(expiry);
       controller?.abort();
       document.removeEventListener("visibilitychange", recheck);
@@ -295,7 +302,7 @@ export default function SafaqatLanding() {
     if (!dialogRef.current?.open) return;
     dialogRef.current.close();
     setDialog(null);
-    if (window.location.origin === googleStagingOrigin) {
+    if (googleEnabled) {
       try { localStorage.removeItem(resumeRoleKey); } catch { /* Storage may be unavailable. */ }
       const url = new URL(window.location.href);
       url.searchParams.delete("registration");
@@ -303,7 +310,7 @@ export default function SafaqatLanding() {
       url.searchParams.delete("reason");
       window.history.replaceState(window.history.state, "", url);
     }
-  }, []);
+  }, [googleEnabled]);
   useStandaloneRootBack(closeDialog);
 
   useEffect(() => {
@@ -393,7 +400,7 @@ export default function SafaqatLanding() {
                   data-role={role.id}
                   aria-haspopup="dialog"
                   onClick={() => {
-                    if (window.location.origin === googleStagingOrigin) {
+                    if (googleEnabled) {
                       window.history.replaceState(window.history.state, "", "/?registration=" + role.id);
                       try { localStorage.setItem(resumeRoleKey, role.id); } catch { /* Storage may be unavailable. */ }
                     }
@@ -453,21 +460,17 @@ export default function SafaqatLanding() {
               {googleCopy.code} <code dir="ltr">{googleFailure}</code>
             </p>
           )}
-          {dialog?.registration && embeddedAndroid && <p>{googleCopy.browser}</p>}
-          {dialog?.registration && <ScrollProgressRegion
-            scrollLabel={registrationMessages[language].title[dialog.registration]}
-            topLabel={language === "ar" ? "العودة إلى الأعلى" : "Back to top"}>
-            {verifiedEmail && typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" &&
+          {dialog?.registration && (
+            verifiedEmail && typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" &&
               googleStatus.role === dialog.registration ?
               <RegistrationDraft key={verifiedEmail + ":" + dialog.registration} role={dialog.registration} language={language}>
                 {draft => <RegistrationPreview role={dialog.registration!} language={language} googleEnabled
-                  canRestartEnrollment={canRestartEnrollment} verifiedEmail={verifiedEmail} draft={draft} />}
+                  canRestartEnrollment={canRestartEnrollment} embeddedAndroid={embeddedAndroid} verifiedEmail={verifiedEmail} draft={draft} />}
               </RegistrationDraft> :
               <RegistrationPreview key={dialog.registration + ":" + (verifiedEmail ?? "")}
                 role={dialog.registration} language={language} googleEnabled={googleEnabled}
-                canRestartEnrollment={canRestartEnrollment} verifiedEmail={typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" && googleStatus.role !== dialog.registration ? undefined : verifiedEmail} />}
-
-          </ScrollProgressRegion>}
+                canRestartEnrollment={canRestartEnrollment} embeddedAndroid={embeddedAndroid} verifiedEmail={typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" && googleStatus.role !== dialog.registration ? undefined : verifiedEmail} />
+          )}
           {dialog?.shareUrl && (
             <input className="safaqat-share-link" aria-label={messages.shareLink} dir="ltr" readOnly value={dialog.shareUrl} onFocus={event => event.currentTarget.select()} />
           )}

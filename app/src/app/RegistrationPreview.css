@@ -799,3 +799,184 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+
+.safaqat-registration button.registration-confirm-basics {
+  min-height: 46px;
+  width: 100%;
+  background: linear-gradient(135deg, #ffe08a, #d6a63e);
+  color: #260631;
+  font-weight: 800;
+  border: 1px solid #ffdf62;
+}
+.safaqat-registration button.registration-confirm-basics:disabled {
+  opacity: .75;
+}
+
+.registration-draft {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-block-size: 0;
+}
+
+.registration-draft-status {
+  margin: 0;
+  padding: .5rem max(1rem, env(safe-area-inset-right)) max(.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  overflow-wrap: anywhere;
+  background: #381145;
+}
+
+.safaqat-registration.registration-journey {
+  --seal-size: clamp(2rem, 10.5vw, 3.35rem);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0;
+}
+
+.registration-seal-nav {
+  padding-block: calc(3rem + env(safe-area-inset-top)) .7rem;
+  padding-inline: max(.65rem, env(safe-area-inset-left), env(safe-area-inset-right));
+  border-block-end: 1px solid #bd7a784f;
+  background: linear-gradient(#381145, #23072f);
+}
+
+.registration-seals {
+  display: flex;
+  justify-content: space-between;
+  max-inline-size: 38rem;
+  min-inline-size: 0;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.registration-seals li {
+  flex: 1 1 0;
+  display: grid;
+  place-items: center;
+  position: relative;
+  min-inline-size: 0;
+}
+
+.registration-seals li:not(:last-child)::after {
+  z-index: 0;
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-inline-end: -50%;
+  block-size: 2px;
+  background: linear-gradient(90deg, #986129, #f1c671, #986129);
+  content: "";
+}
+
+.safaqat-registration button.registration-seal {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  inline-size: min(100%, var(--seal-size));
+  block-size: var(--seal-size);
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0;
+  border: 2px solid #c58b42;
+  border-radius: 50%;
+  color: #ffdf9e;
+  background: radial-gradient(circle at 35% 25%, #532060, #2a0c37 72%);
+  font-weight: 800;
+  opacity: 1;
+  box-shadow: 0 2px 5px #100315a6;
+}
+
+.registration-seal::before {
+  position: absolute;
+  inset: .16rem;
+  border: 1px solid #ffe39c9c;
+  border-radius: inherit;
+  pointer-events: none;
+  content: "";
+}
+
+.safaqat-registration .registration-seal[aria-current="step"] {
+  color: #331a10;
+  border-color: #ffe8a6;
+  background: linear-gradient(150deg, #fff3bd, #cb862d 42%, #ffe198 65%, #a3611d);
+  box-shadow: 0 0 .75rem #ffcf7861;
+}
+
+.safaqat-registration .registration-seal[data-completed="true"] {
+  color: #fff;
+  border-color: #e6c46c;
+  background: radial-gradient(ellipse at 32% 18%, #62ddb4, #00a86b 42%, #00613f 78%);
+}
+
+.registration-stage-scroll {
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #a055ac #2e0e3b;
+  padding: .9rem max(.75rem, env(safe-area-inset-right)) 1rem max(.75rem, env(safe-area-inset-left));
+}
+
+.registration-stage-width {
+  inline-size: 100%;
+  max-inline-size: 53rem;
+  margin-inline: auto;
+}
+
+.registration-stage-header {
+  margin-block: .9rem .6rem;
+  overflow-wrap: anywhere;
+}
+
+.registration-stage-header p {
+  margin: 0;
+  color: #f4cf86;
+}
+
+.registration-stage-header h3 { margin: .2rem 0; }
+
+.registration-stage[hidden] { display: none; }
+
+.safaqat-registration fieldset.registration-stage-fields {
+  display: grid;
+  gap: .75rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.registration-stage-fields > * { min-inline-size: 0; }
+
+.registration-stage-dock {
+  padding: .55rem max(.75rem, env(safe-area-inset-right)) max(.55rem, env(safe-area-inset-bottom)) max(.75rem, env(safe-area-inset-left));
+  border-block-start: 1px solid #bd7a7880;
+  background: #2c0c38;
+}
+
+.registration-stage-dock .registration-stage-width {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+}
+
+.safaqat-registration .registration-stage-dock button {
+  min-block-size: 44px;
+  overflow-wrap: anywhere;
+}
+
+.safaqat-registration .registration-stage-dock button:last-child:not(:disabled) {
+  color: #2d1234;
+  background: linear-gradient(145deg, #ffe7a0, #d8a447);
+}
+
+.registration-acceptance-fixture .registration-journey {
+  block-size: min(78dvh, 55rem);
+  background: #23072f;
+}
+
+.registration-acceptance-fixture .registration-seal-nav { padding-block-start: .7rem; }

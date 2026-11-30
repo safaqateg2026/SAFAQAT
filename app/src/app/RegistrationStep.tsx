@@ -4,11 +4,11 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { JourneyIcon } from "./MembershipCard";
 import type { Language } from "./landingMessages";
 
-export default function RegistrationStep({ enabled, index, title, activeStep, restoreStep, verifiedCount, locked, icon, language, children }: {
+export default function RegistrationStep({ enabled, index, title, activeStep, restoreStep, completed, locked, icon, language, children }: {
   enabled: boolean;
   index: number;
   title: string;
-  activeStep: number; restoreStep?: number; verifiedCount: number;
+  activeStep: number; restoreStep?: number; completed: boolean;
   locked: boolean;
   icon: React.ComponentProps<typeof JourneyIcon>["name"];
   language: Language;
@@ -16,7 +16,6 @@ export default function RegistrationStep({ enabled, index, title, activeStep, re
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const previousActive = useRef<number>(null);
-  const completed = index <= verifiedCount;
   const current = index === activeStep;
   const ar = language === "ar";
 

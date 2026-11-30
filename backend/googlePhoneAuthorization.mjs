@@ -6,7 +6,6 @@ import { readSessionCookie } from "./sessionCookie.mjs";
 import { readBoundedBody } from "./providers/webhookSecurity.mjs";
 import { phoneEmailDeliveryConfigured, sendPhoneAuthorizationEmail } from "./providers/phoneAuthorizationEmail.mjs";
 
-const origin = "https://safaqat-testing.pages.dev";
 const prefix = "/api/auth/google/phone/";
 const encoder = new TextEncoder();
 const egyptianMobile = /^\+201[0125][0-9]{8}$/;
@@ -182,9 +181,10 @@ export async function handleGooglePhoneAuthorization(request, env, {
   fetcher = fetch, clock = () => Math.floor(Date.now() / 1000),
 } = {}) {
   const url = new URL(request.url);
-  if (url.origin !== origin || env.APP_ORIGIN !== origin ||
-      env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true" || env.GOOGLE_AUTH_ENABLED !== "true" || env.ACCOUNTS_ENABLED !== "true" || !env.DB) {
-    return json(404, { error: "not_found" });
+  const origin = env.APP_ORIGIN;
+  if (url.protocol !== "https:" || url.origin !== origin) return json(403, { error: "origin_denied" });
+  if (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true" || env.GOOGLE_AUTH_ENABLED !== "true" || !env.DB) {
+    return json(503, { error: "phone_authorization_disabled" });
   }
   const action = url.pathname.slice(prefix.length);
   if (!["status", "start", "confirm", "confirm-link", "draft"].includes(action) || url.search) return json(404, { error: "not_found" });

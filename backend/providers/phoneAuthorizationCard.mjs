@@ -1,12 +1,10 @@
-const imageRoot = "https://safaqat-testing.pages.dev/images/otp-card/";
-
-function artwork(name, alt = "") {
-  return `<img src="${imageRoot}${name}.jpg" alt="${alt}" width="100%" style="display:block;width:100%;height:auto;border:0">`;
-}
-
-export function phoneAuthorizationCard(code, linkToken) {
+export function phoneAuthorizationCard(code, linkToken, origin) {
+  const imageRoot = origin + "/images/otp-card/";
+  function artwork(name, alt = "") {
+    return `<img src="${imageRoot}${name}.jpg" alt="${alt}" width="100%" style="display:block;width:100%;height:auto;border:0">`;
+  }
   const link = typeof linkToken === "string" && /^[a-f0-9]{64}$/.test(linkToken)
-    ? `<a href="https://safaqat-testing.pages.dev/confirm-phone/#${linkToken}" rel="noreferrer noopener" referrerpolicy="no-referrer" style="display:inline-block;color:#ffdc70;font:700 13px/1.4 Arial,sans-serif;text-decoration:underline"><span lang="ar" dir="rtl">تأكيد عبر صفقات</span><br>Confirm on SAFAQAT</a>`
+    ? `<a href="${origin}/confirm-phone/#${linkToken}" rel="noreferrer noopener" referrerpolicy="no-referrer" style="display:inline-block;color:#ffdc70;font:700 13px/1.4 Arial,sans-serif;text-decoration:underline"><span lang="ar" dir="rtl">تأكيد عبر صفقات</span><br>Confirm on SAFAQAT</a>`
     : "";
   return `<!doctype html>
 <html lang="ar">

@@ -82,5 +82,5 @@ export const roles = [
   { name: ["المورد", "Supplier"], icon: "box", description: ["استكشف نطاق العرض والطلبات", "Explore service coverage and requests"], section: "coverage" },
   { name: ["المشتري", "Buyer"], icon: "cart", description: ["استكشف الأقسام ومنتجات الجملة", "Explore categories and wholesale products"], section: "categories" },
   { name: ["مندوب التوصيل", "Courier"], icon: "pin", description: ["اطلع على نطاق خدمة التوصيل", "View delivery service coverage"], section: "coverage" },
-  { name: ["مندوب مبيعات الشركات", "Sales representative"], icon: "team", description: ["استكشف الطلبات والعروض المحلية", "Explore local requests and offers"], section: "nearby" },
+  { name: ["مندوب مبيعات شركات", "Sales representative"], icon: "team", description: ["استكشف الطلبات والعروض المحلية", "Explore local requests and offers"], section: "nearby" },
 ] as const;

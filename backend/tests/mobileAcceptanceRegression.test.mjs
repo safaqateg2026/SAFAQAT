@@ -87,7 +87,7 @@ test("business photos and logo remain separate optional controls", async () => {
   const messages = await read("app/src/app/registrationMessages.ts");
 
   assert.match(form, /role === "merchant" \|\| role === "supplier"/);
-  assert.match(form, /\{business && step\(4, copy\.business, <fieldset[\s\S]*name="premisesExterior"[\s\S]*name="premisesInterior"/);
+  assert.match(form, /business \? step\(4, copy\.business, <fieldset[\s\S]*business \? step\(addressStep \+ 1,[\s\S]*name="premisesExterior"[\s\S]*name="premisesInterior"/);
   assert.match(messages, /premisesExterior: "صورة النشاط من الخارج"/);
   assert.match(messages, /premisesInterior: "صورة النشاط من الداخل"/);
   assert.doesNotMatch(form, /premisesExterior[^\n]*required|premisesInterior[^\n]*required/);

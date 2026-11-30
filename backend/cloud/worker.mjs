@@ -8,6 +8,8 @@ import { createDeliveryApi } from "../deliveryApi.mjs";
 import { handleGooglePhoneAuthorization } from "../googlePhoneAuthorization.mjs";
 import { googleAuthConfigured, handleGoogleAuth } from "../googleAuthApi.mjs";
 
+import { phoneEmailDeliveryConfigured } from "../providers/phoneAuthorizationEmail.mjs";
+
 function json(status, body) {
   return Response.json(body, {
     status,
@@ -40,6 +42,14 @@ export default {
 
       if (url.pathname === "/api/webhooks/whatsapp") {
         return await handleWhatsAppRoute(request, env);
+      }
+
+      if (url.pathname === "/api/auth/google/config" && !url.search) {
+        if (request.method !== "GET") return json(405, { error: "method_not_allowed" });
+        return json(200, {
+          enrollmentEnabled: Boolean(googleAuthConfigured(env)) &&
+            env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true" && phoneEmailDeliveryConfigured(env),
+        });
       }
 
       if (url.pathname.startsWith("/api/auth/google/phone/")) {

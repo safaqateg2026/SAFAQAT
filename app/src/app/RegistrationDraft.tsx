@@ -5,9 +5,9 @@ import type { RegistrationRole } from "./RegistrationPreview";
 
 const url = "/api/auth/google/phone/draft";
 const names = new Set(["fullName", "businessName", "activityCode", "premisesAddress", "address",
-  "governorateCode", "districtCode", "vehicleType", "consumerBirthDate", "latitude", "longitude", "draftPhone"]);
+  "governorateCode", "districtCode", "vehicleType", "consumerBirthDate", "latitude", "longitude", "draftPhone", "locationSource", "locationAccuracy", "locationTimestamp", "plateLetters", "plateDigits"]);
 
-export type Draft = { role: RegistrationRole; fields: Record<string, string>; step: number; revision: number; scope: string };
+export type Draft = { role: RegistrationRole; fields: Record<string, string>; step: number; revision: number; scope: string; confirmations: string[] };
 
 export default function RegistrationDraft({ role, language, children }: {
   role: RegistrationRole;
@@ -52,19 +52,19 @@ export default function RegistrationDraft({ role, language, children }: {
     let closed = false;
     let failed = false;
     let conflict = false;
+    let confirming = false;
     const snapshot = () => {
       const fields: Record<string, string> = {};
       for (const field of Array.from(form.elements)) {
         if (field instanceof HTMLInputElement && names.has(field.name)) fields[field.name] = field.value;
       }
-      const expanded = form.querySelector<HTMLDetailsElement>("details[open]:not([hidden])[data-step]");
-      return JSON.stringify({ fields, step: Number(expanded?.dataset.step ?? initialStep) });
+      return JSON.stringify({ fields, step: Number(form.dataset.registrationStage ?? initialStep) });
     };
     sent = snapshot();
 
     async function flush() {
       window.clearTimeout(timer);
-      if (closed || saving || conflict || !pending || pending === sent) return;
+      if (closed || saving || confirming || conflict || !pending || pending === sent) return;
       const value = pending;
       saving = true;
       failed = false;
@@ -109,12 +109,73 @@ export default function RegistrationDraft({ role, language, children }: {
       else if (pending !== sent) void flush();
     }
 
+    async function confirm(event: Event) {
+      event.preventDefault();
+      const { section, nextStep, done } = (event as CustomEvent<{
+        section: string; nextStep: number;
+        done: (ok: boolean) => void
+      }>).detail;
+
+      if (closed || confirming || conflict) {
+        done(false);
+        return;
+      }
+
+      confirming = true;
+      window.clearTimeout(timer);
+      let ok = false;
+
+      try {
+        for (let i = 0; saving && i < 100; i++) {
+          await new Promise(resolve => window.setTimeout(resolve, 100));
+        }
+        if (closed || saving || conflict) return;
+
+        const data = JSON.parse(snapshot());
+        data.step = nextStep;
+        const value = JSON.stringify(data);
+
+        const response = await fetch(url, {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...data, confirm: section, revision: revision.value, scope
+          })
+        });
+
+        if (response.status === 409) {
+          conflict = true;
+          setStatus("conflict");
+          return;
+        }
+        if (!response.ok) return;
+
+        const saved = await response.json();
+        revision.value = saved.revision;
+        if (!saved.confirmations?.includes(section)) return;
+
+        sent = value;
+        pending = value;
+        ok = true;
+        setStatus("saved");
+      } catch {
+        setStatus("offline");
+      } finally {
+        confirming = false;
+        done(ok);
+        change();
+      }
+    }
+
+    form.addEventListener("safaqat-confirm-section", confirm);
+
     const observer = new MutationObserver(records => {
-      if (records.some(({ target }) => target instanceof HTMLInputElement && names.has(target.name))) change();
+      if (records.some(record => record.attributeName === "data-registration-stage")) transition();
+      else if (records.some(({ target }) => target instanceof HTMLInputElement && names.has(target.name))) change();
     });
-    observer.observe(form, { subtree: true, attributes: true, attributeFilter: ["value"] });
+    observer.observe(form, { subtree: true, attributes: true, attributeFilter: ["value", "data-registration-stage"] });
     form.addEventListener("input", change);
-    form.addEventListener("toggle", transition, true);
     window.addEventListener("online", flush);
     window.addEventListener("pagehide", transition);
     document.addEventListener("visibilitychange", visibility);
@@ -123,18 +184,18 @@ export default function RegistrationDraft({ role, language, children }: {
       closed = true;
       window.clearTimeout(timer);
       observer.disconnect();
+      form.removeEventListener("safaqat-confirm-section", confirm);
       form.removeEventListener("input", change);
-      form.removeEventListener("toggle", transition, true);
       window.removeEventListener("online", flush);
       window.removeEventListener("pagehide", transition);
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [draft]);
 
-  return <div ref={root}>
-    {draft === undefined ? <p role="status">{ar ? "جارٍ استعادة التسجيل…" : "Restoring registration…"}</p> :
+  return <div ref={root} className="registration-draft">
+    {draft === undefined ? <p className="registration-draft-status" role="status">{ar ? "جارٍ استعادة التسجيل…" : "Restoring registration…"}</p> :
       draft && children(draft)}
-    {(status === "offline" || status === "conflict" || draft === null) && <p role="status">
+    {(status === "offline" || status === "conflict" || draft === null) && <p className="registration-draft-status" role="status">
       {status === "conflict"
         ? (ar ? "تغيرت المسودة في جهاز أو تبويب آخر. أعد تحميل الصفحة لاستعادتها." : "This draft changed in another tab or device. Reload to restore it.")
         : (ar ? "تعذر الوصول إلى حفظ المسودة. تحقق من الاتصال وتسجيل الدخول." : "Draft storage is unavailable. Check your connection and sign-in.")}

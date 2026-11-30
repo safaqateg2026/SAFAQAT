@@ -1,0 +1,25 @@
+name = "safaqat"
+pages_build_output_dir = "./out"
+compatibility_date = "2026-11-25"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "safaqat-production"
+database_id = "ffb0b7aa-5631-4397-969c-e69cbaebc585"
+migrations_dir = "../backend/migrations"
+
+[[r2_buckets]]
+binding = "PRIVATE_BUCKET"
+bucket_name = "safaqat-private-production"
+
+[vars]
+APP_ORIGIN = "https://safaqat-59e.pages.dev"
+GOOGLE_AUTH_ENABLED = "false"
+GOOGLE_PENDING_ENROLLMENT_ENABLED = "false"
+GOOGLE_REGISTRATION_REQUIRED = "true"
+GOOGLE_ENROLLMENT_RESTART_ENABLED = "false"
+ACCOUNTS_ENABLED = "false"
+PENDING_REGISTRATION_ENABLED = "false"
+WHATSAPP_WEBHOOK_ENABLED = "false"
+DELIVERY_ENABLED = "false"
+MEMBERSHIP_READ_ENABLED = "false"
