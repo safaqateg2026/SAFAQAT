@@ -3,11 +3,15 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { RegistrationRole } from "./RegistrationPreview";
 
+const completionUrl = "/api/registration/complete";
 const url = "/api/auth/google/phone/draft";
 const names = new Set(["fullName", "businessName", "activityCode", "premisesAddress", "address",
   "governorateCode", "districtCode", "vehicleType", "consumerBirthDate", "latitude", "longitude", "draftPhone", "locationSource", "locationAccuracy", "locationTimestamp", "plateLetters", "plateDigits"]);
 
-export type Draft = { role: RegistrationRole; fields: Record<string, string>; step: number; revision: number; scope: string; confirmations: string[] };
+export type SubmissionReceipt = { id: string; role: RegistrationRole; acceptedAt: number; state: "pending_review" };
+type Completion = { policyVersions?: Record<string, string>; submission?: SubmissionReceipt };
+
+export type Draft = { completion?: Completion; role: RegistrationRole; fields: Record<string, string>; step: number; revision: number; scope: string; confirmations: string[] };
 
 export default function RegistrationDraft({ role, language, children }: {
   role: RegistrationRole;
@@ -29,7 +33,20 @@ export default function RegistrationDraft({ role, language, children }: {
         const result: Draft | null = response.ok ? await response.json() : null;
         if (!controller.signal.aborted) {
           loaded = result?.role === role;
-          setDraft(loaded ? result : null);
+          if (!loaded || !result) {
+            setDraft(null);
+            return;
+          }
+          let completion: Completion | undefined;
+          if (role === "consumer" || role === "merchant") {
+            try {
+              const availability = await fetch(completionUrl, { cache: "no-store", signal: controller.signal });
+              if (availability.ok) completion = await availability.json();
+            } catch {
+              // Submission remains unavailable when readiness cannot be verified.
+            }
+          }
+          if (!controller.signal.aborted) setDraft({ ...result, completion });
         }
       } catch {
         if (!controller.signal.aborted) setDraft(null);
@@ -168,7 +185,50 @@ export default function RegistrationDraft({ role, language, children }: {
       }
     }
 
+    let submitting = false;
+    async function submit(event: Event) {
+      event.preventDefault();
+      const { done } = (event as CustomEvent<{
+        done: (receipt?: SubmissionReceipt, error?: string) => void;
+      }>).detail;
+      const policyVersions = draft?.completion?.policyVersions;
+      if (closed || submitting || confirming || conflict || !policyVersions) {
+        done(undefined, conflict ? "draft_conflict" : "registration_disabled");
+        return;
+      }
+
+      submitting = true;
+      window.clearTimeout(timer);
+      try {
+        for (let i = 0; saving && i < 100; i++) {
+          await new Promise(resolve => window.setTimeout(resolve, 100));
+        }
+        if (closed || saving || conflict || JSON.stringify(JSON.parse(snapshot()).fields) !== JSON.stringify(JSON.parse(sent).fields)) {
+          done(undefined, "draft_conflict");
+          return;
+        }
+        confirming = true;
+        const response = await fetch(completionUrl, {
+          method: "POST", cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ accepted: true, revision: revision.value, policyVersions }),
+        });
+        const result = await response.json();
+        if (response.ok && result.submission?.state === "pending_review") {
+          done(result.submission);
+        } else {
+          done(undefined, result.error);
+        }
+      } catch {
+        done(undefined, "unavailable");
+      } finally {
+        confirming = false;
+        submitting = false;
+      }
+    }
+
     form.addEventListener("safaqat-confirm-section", confirm);
+    form.addEventListener("safaqat-submit-registration", submit);
 
     const observer = new MutationObserver(records => {
       if (records.some(record => record.attributeName === "data-registration-stage")) transition();
@@ -185,6 +245,7 @@ export default function RegistrationDraft({ role, language, children }: {
       window.clearTimeout(timer);
       observer.disconnect();
       form.removeEventListener("safaqat-confirm-section", confirm);
+      form.removeEventListener("safaqat-submit-registration", submit);
       form.removeEventListener("input", change);
       window.removeEventListener("online", flush);
       window.removeEventListener("pagehide", transition);

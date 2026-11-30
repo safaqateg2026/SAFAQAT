@@ -15,7 +15,7 @@ import ContextHelp from "./ContextHelp";
 import EmailPhoneAuthorization from "./EmailPhoneAuthorization";
 import "./RegistrationPreview.css";
 import { ScrollToTop } from "./ScrollProgressRegion";
-import type { Draft } from "./RegistrationDraft";
+import type { Draft, SubmissionReceipt } from "./RegistrationDraft";
 import MembershipCard from "./MembershipCard";
 
 export type RegistrationRole = keyof typeof registrationMessages.ar.title;
@@ -68,6 +68,10 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const [requestedStep, setRequestedStep] = useState<number>();
   const [accepted, setAccepted] = useState(false);
   const [completionMessage, setCompletionMessage] = useState("");
+  const [receipt, setReceipt] = useState(draft?.completion?.submission);
+  const canSubmit = Boolean(draft?.completion?.policyVersions) && (consumer || role === "merchant");
+  const requiredConfirmed = confirmed.has("basics") && confirmed.has("location") &&
+    (consumer || confirmed.has("business"));
   const previousAuthorizedPhone = useRef<string>(null);
   const onPhoneAuthorized = useCallback((phone: string | null) => {
     if (phone) {
@@ -93,10 +97,11 @@ export default function RegistrationPreview({ role, language, initialVehicleType
     if (confirmed.has("location")) completedSteps.add(addressStep);
     if (business && confirmed.has("optional")) completedSteps.add(addressStep + 1);
   }
+  if (receipt) completedSteps.add(finalStep);
   const firstIncomplete = Array.from({ length: finalStep }, (_, i) => i + 1)
     .find(index => !completedSteps.has(index)) ?? finalStep;
   const lastAccessible = preview ? finalStep : !emailReady ? 1 : !phoneReady ? 2 : unsupported ? 2 : finalStep;
-  const restoredStep = draft && draft.step >= 3 ? draft.step : firstIncomplete;
+  const restoredStep = receipt ? finalStep : draft && draft.step >= 3 ? draft.step : firstIncomplete;
   const activeStep = Math.min(requestedStep ?? (preview ? 1 : restoredStep), lastAccessible);
   const viewport = useRef<HTMLDivElement>(null);
   const scrollContent = useRef<HTMLDivElement>(null);
@@ -149,6 +154,39 @@ export default function RegistrationPreview({ role, language, initialVehicleType
       },
     }));
     if (handled) setSaving(undefined);
+  }
+
+  function submitRegistration(event: React.MouseEvent<HTMLButtonElement>) {
+    if (!canSubmit || !phoneReady || !accepted || !requiredConfirmed || receipt || saving) return;
+    const form = event.currentTarget.form;
+    if (!form) return;
+    setSaving("submission");
+    setCompletionMessage("");
+    const unhandled = form.dispatchEvent(new CustomEvent("safaqat-submit-registration", {
+      cancelable: true,
+      detail: {
+        done: (submission?: SubmissionReceipt, error?: string) => {
+          setSaving(undefined);
+          if (submission) {
+            setReceipt(submission);
+            setAccepted(false);
+            return;
+          }
+          if (error === "policy_versions_changed" || error === "draft_conflict") {
+            setAccepted(false);
+            setCompletionMessage(ar ? "تغيرت البيانات أو السياسات. أعد تحميل الصفحة وراجعها."
+              : "The draft or policies changed. Reload and review them before submitting.");
+          } else if (error === "submission_conflict" || error === "existing_account") {
+            setCompletionMessage(ar ? "تعذر إرسال التسجيل. تواصل مع الدعم للتحقق من الحساب."
+              : "Registration could not be submitted. Contact support to check the account.");
+          } else {
+            setCompletionMessage(ar ? "تعذر إرسال التسجيل. تحقق من المتطلبات ثم أعد المحاولة."
+              : "Registration could not be submitted. Check the requirements and try again.");
+          }
+        },
+      },
+    }));
+    if (unhandled) setSaving(undefined);
   }
 
   function sectionButton(section: string, nextStep: number, label = ar ? "تأكيد البيانات" : "Confirm information") {
@@ -271,20 +309,28 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         <legend>{ar ? "قبول السياسات" : "Policy Acceptance"}</legend>
         <ul>{policies.map(policy => <li key={policy}>{policy}</li>)}</ul>
         <p>{copy.policyHint}</p>
-        <p role="note">{ar ? "إرسال التسجيل غير متاح. يلزم نشر السياسات المعتمدة وإتاحة التحقق المطلوب للحساب."
-          : "Registration submission is unavailable until approved policies are published and the required account verification is available."}</p>
-        <label><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} />
-          {ar ? "أوافق على جميع الشروط والأحكام والسياسات المذكورة أعلاه"
-            : "I agree to all the terms and policies listed above."}</label>
-        <button type="button" className="registration-confirm-basics" aria-describedby="registration-completion-status"
-          onClick={() => setCompletionMessage(!accepted
-            ? (ar ? "راجع السياسات وحدد الموافقة أولًا." : "Review and select the agreement first.")
-            : firstIncomplete < finalStep
-              ? (ar ? "أكمل خطوات التحقق الإلزامية أولًا." : "Complete the required verification steps first.")
-              : (ar ? "إرسال التسجيل مغلق حتى اعتماد السياسات ومتطلبات التفعيل."
-                : "Submission remains closed pending approved policies and activation requirements."))}>
-          {ar ? "تأكيد الموافقة وإنهاء التسجيل" : "Confirm Agreement and Complete Registration"}
-        </button>
+        {receipt ? <p role="status">
+          {ar ? "تم إرسال التسجيل وهو قيد المراجعة." : "Registration submitted and pending review."}{" "}
+          <bdi>{receipt.id}</bdi>
+        </p> : <>
+          <p role="note">{!canSubmit
+            ? (ar ? "إرسال التسجيل غير متاح حتى اعتماد السياسات ومتطلبات التحقق."
+              : "Submission is unavailable until policies and verification requirements are approved.")
+            : !requiredConfirmed
+              ? (ar ? "أكد الأقسام المطلوبة قبل إرسال التسجيل." : "Confirm the required sections before submitting.")
+              : (ar ? "راجع السياسات وحدد الموافقة لإرسال التسجيل للمراجعة." : "Review and accept the policies to submit for review.")}</p>
+          <label><input type="checkbox" checked={accepted} disabled={Boolean(saving)}
+            onChange={event => setAccepted(event.target.checked)} />
+            {ar ? "أوافق على جميع الشروط والأحكام والسياسات المذكورة أعلاه"
+              : "I agree to all the terms and policies listed above."}</label>
+          <button type="button" className="registration-confirm-basics" aria-describedby="registration-completion-status"
+            disabled={!canSubmit || !phoneReady || !accepted || !requiredConfirmed || Boolean(saving)}
+            aria-busy={saving === "submission"} onClick={submitRegistration}>
+            {saving === "submission"
+              ? (ar ? "جارٍ إرسال التسجيل…" : "Submitting registration…")
+              : (ar ? "تأكيد الموافقة وإنهاء التسجيل" : "Confirm Agreement and Complete Registration")}
+          </button>
+        </>}
         <p id="registration-completion-status" role="status">{completionMessage}</p>
       </fieldset>
     </>),
@@ -321,7 +367,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         </header>
         {stages.map(({ index, content }) => <section key={index} className="registration-stage"
           hidden={index !== activeStep} inert={index !== activeStep}>
-          <fieldset className="registration-stage-fields" disabled={index > lastAccessible}>{content}</fieldset>
+          <fieldset className="registration-stage-fields" disabled={index > lastAccessible || Boolean(receipt && index !== finalStep)}>{content}</fieldset>
         </section>)}
       </div>
     </div>
