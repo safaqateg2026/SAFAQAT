@@ -214,9 +214,9 @@ export function PhoneVerification({ language, locked = false }: { language: Lang
   </section>;
 }
 
-export function GmailVerification({ language, googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false, onCheckGoogle, googleChecking = false }: {
+export function GmailVerification({ language, googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false }: {
   language: Language; googleEnabled?: boolean; verifiedEmail?: string;
-  canRestartEnrollment?: boolean; onCheckGoogle?: () => void; googleChecking?: boolean;
+  canRestartEnrollment?: boolean;
 }) {
   const copy = registrationMessages[language];
   const ar = language === "ar";
@@ -245,13 +245,8 @@ export function GmailVerification({ language, googleEnabled = false, verifiedEma
       <GoogleMark />{ar ? "المتابعة باستخدام Google" : "Continue with Google"}
     </button>
     <p id="gmail-unavailable" className="registration-integration-status" role="status">
-      {googleChecking
-        ? (ar ? "جارٍ التحقق من إتاحة التسجيل…" : "Checking enrollment availability…")
-        : (ar ? "التسجيل العام غير متاح حاليًا. يلزم توثيق البريد عبر Google قبل إدخال رقم الهاتف."
-          : "Public enrollment is currently closed. Verify your Google email before entering your mobile number.")}
+      {ar ? "التسجيل العام غير متاح حاليًا. يلزم توثيق البريد عبر Google قبل إدخال رقم الهاتف."
+        : "Public enrollment is currently closed. Verify your Google email before entering your mobile number."}
     </p>
-    {onCheckGoogle && <button type="button" disabled={googleChecking} onClick={onCheckGoogle}>
-      {ar ? "تحقق من إتاحة التسجيل" : "Check enrollment availability"}
-    </button>}
   </section>;
 }

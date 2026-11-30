@@ -155,11 +155,7 @@ try {
     await until(`document.querySelector('[data-registration-stage="1"] .registration-google-button')?.getBoundingClientRect().width > 0`);
     assert.equal(await evaluate('document.querySelector(".registration-google-button").disabled'), true);
     assert.equal(await evaluate('document.querySelector(".registration-phone-section")?.getBoundingClientRect().width ?? 0'), 0);
-    const configChecks = requests.filter(([method, path]) => method === "GET" && path === "/api/auth/google/config").length;
-    await select(".registration-gmail-section .registration-contact-section button:last-child");
-    for (let attempt = 0; attempt < 50 && requests.filter(([method, path]) => method === "GET" && path === "/api/auth/google/config").length <= configChecks; attempt++) await wait(100);
-    assert.ok(requests.filter(([method, path]) => method === "GET" && path === "/api/auth/google/config").length > configChecks);
-    await until('!document.querySelector(".registration-gmail-section .registration-contact-section button:last-child")?.disabled');
+    assert.equal(await evaluate('document.querySelectorAll(".registration-gmail-section button").length'), 1);
 
     if (width === 393) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 450, deviceScaleFactor: 1, mobile: true });

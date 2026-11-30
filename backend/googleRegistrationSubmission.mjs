@@ -6,7 +6,7 @@ const requiredSections = {
   merchant: ["basics", "business", "location"],
 };
 
-function approvedVersions(env) {
+export function approvedVersions(env) {
   if (env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED !== "true") return null;
   try {
     const versions = JSON.parse(env.GOOGLE_REGISTRATION_POLICY_VERSIONS);

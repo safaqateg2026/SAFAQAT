@@ -28,9 +28,9 @@ const vehicleTypes = (language: Language) => {
   ];
 };
 
-export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false, draft, preview = false, embeddedAndroid = false, onCheckGoogle, googleChecking }: {
+export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false, draft, preview = false, embeddedAndroid = false }: {
   role: RegistrationRole; language: Language; initialVehicleType?: string; googleEnabled?: boolean; verifiedEmail?: string;
-  canRestartEnrollment?: boolean; draft?: Draft; preview?: boolean; embeddedAndroid?: boolean; onCheckGoogle?: () => void; googleChecking?: boolean;
+  canRestartEnrollment?: boolean; draft?: Draft; preview?: boolean; embeddedAndroid?: boolean;
 }) {
   const copy = registrationMessages[language];
   const ar = language === "ar";
@@ -212,7 +212,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
     step(1, emailLabel, <fieldset className="registration-section registration-gmail-section">
       <legend>{ar ? "توثيق البريد الإلكتروني عبر Google (مطلوب)" : "Google email verification (required)"}</legend>
       <GmailVerification language={language} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail}
-        canRestartEnrollment={canRestartEnrollment} onCheckGoogle={onCheckGoogle} googleChecking={googleChecking} />
+        canRestartEnrollment={canRestartEnrollment} />
       {embeddedAndroid && <p role="note">{ar ? "افتح الصفحة في متصفح هاتفك لمتابعة توثيق Google." : "Open this page in your phone browser to continue Google verification."}</p>}
     </fieldset>),
     step(2, phoneLabel, <fieldset className="registration-section registration-phone-section">
