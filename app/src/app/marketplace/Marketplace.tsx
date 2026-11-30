@@ -299,7 +299,8 @@ export default function Marketplace({ section, governorates }: { section: View; 
     }
   }
 
-  return <div className="mp" lang={lang} dir={lang === "ar" ? "rtl" : "ltr"}>
+  const hasScrollControl = ["dashboard", "categories", "products", "account"].includes(section);
+  return <div className="mp" data-scroll-control={hasScrollControl} lang={lang} dir={lang === "ar" ? "rtl" : "ltr"}>
     <Suspense fallback={null}><RouteQuery onChange={applyQuery} /></Suspense>
     <header className="mp-header"><div>
       <details className="mp-menu"><summary aria-label={t(copy.menu)}><Icon name="menu" /></summary>
@@ -314,7 +315,7 @@ export default function Marketplace({ section, governorates }: { section: View; 
       {body}
       <span className="mp-sr" role="status">{announcement}</span>
     </main>
-    {(section === "dashboard" || section === "categories" || section === "products" || section === "account") &&
+    {hasScrollControl &&
       <ScrollProgressRegion page topLabel={lang === "ar" ? "العودة إلى الأعلى" : "Back to top"} />}
     <nav className="mp-nav" aria-label={t(copy.menu)}><div>{navigation.map(([view, icon]) =>
       <Link prefetch={false} key={view} href={href(view)} aria-current={view === section ? "page" : undefined}><Icon name={icon} /><span>{t(labels[view])}</span></Link>)}</div></nav>
