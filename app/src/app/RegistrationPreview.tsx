@@ -326,13 +326,13 @@ export default function RegistrationPreview({ role, language, initialVehicleType
       </div>
     </div>
     <nav className="registration-stage-dock" aria-label={ar ? "التنقل بين الخطوات" : "Stage navigation"}>
-      <div className="registration-stage-width" data-scroll-control={activeStep > 2}>
+      <div className="registration-stage-width">
         <button type="button" disabled={activeStep <= 1 || Boolean(saving)}
           onClick={() => setRequestedStep(activeStep - 1)}>{ar ? "السابق" : "Previous"}</button>
         <button type="button" disabled={activeStep >= lastAccessible || Boolean(saving)}
           onClick={() => setRequestedStep(activeStep + 1)}>{ar ? "التالي" : "Next"}</button>
-        {activeStep > 2 && <ScrollToTop viewport={viewport} content={scrollContent}
-          topLabel={ar ? "العودة إلى الأعلى" : "Back to top"} />}
+        <ScrollToTop viewport={viewport} content={scrollContent}
+          topLabel={ar ? "العودة إلى الأعلى" : "Back to top"} />
       </div>
     </nav>
   </form>;

@@ -130,7 +130,23 @@ try {
     await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
 
-  for (const width of [360, 393, 412, 430]) {
+  async function checkScrollRing(selector, target) {
+    const button = `document.querySelector(${JSON.stringify(selector)})`;
+    await until(`${button}?.hidden && ${button}.style.getPropertyValue("--scroll-progress") === "0%"`);
+    await until(`(${target}).scrollHeight > (${target}).clientHeight + 4`);
+    await evaluate(`(() => {
+      const element = ${target};
+      element.scrollTop = (element.scrollHeight - element.clientHeight) / 2;
+    })()`);
+    await until(`${button} && !${button}.hidden && parseFloat(${button}.style.getPropertyValue("--scroll-progress")) > 0 &&
+      parseFloat(${button}.style.getPropertyValue("--scroll-progress")) < 100`);
+    await evaluate(`(${target}).scrollTop = (${target}).scrollHeight`);
+    await until(`${button}.style.getPropertyValue("--scroll-progress") === "100%"`);
+    await select(selector);
+    await until(`${button}.hidden && (${target}).scrollTop === 0`);
+  }
+
+  for (const width of [320, 360, 393, 412, 430]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
     await open("/");
     await until('document.querySelector("[data-role=consumer]")');
@@ -145,6 +161,12 @@ try {
     assert.ok(requests.filter(([method, path]) => method === "GET" && path === "/api/auth/google/config").length > configChecks);
     await until('!document.querySelector(".registration-gmail-section .registration-contact-section button:last-child")?.disabled');
 
+    if (width === 393) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 450, deviceScaleFactor: 1, mobile: true });
+      await checkScrollRing(".registration-stage-dock .safaqat-scroll-top", 'document.querySelector(".registration-stage-scroll")');
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
+    }
+
     await open("/marketplace/");
     await until('document.querySelector(".mp-search input") && document.querySelector(".mp-nav")');
     await noOverflow();
@@ -153,6 +175,13 @@ try {
       return rect.left >= -1 && rect.right <= innerWidth + 1;
     })`), true);
 
+    assert.equal(await evaluate(`(() => {
+      const search = document.querySelector(".mp-search").getBoundingClientRect();
+      return Math.abs(search.left - (innerWidth - search.right)) <= 1 && search.width >= innerWidth - 34;
+    })()`), true);
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 520, deviceScaleFactor: 1, mobile: true });
+    await checkScrollRing(".safaqat-scroll-top-page", "document.scrollingElement");
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
     await select(".mp-menu summary");
     await until('document.querySelector(".mp-menu").open');
     await noOverflow();
@@ -166,7 +195,7 @@ try {
     await tap(x, y);
     await until('location.pathname === "/marketplace/categories/"');
   }
-  console.log("Registration, marketplace layout and outside taps passed at 360, 393, 412 and 430 CSS px.");
+  console.log("Registration and marketplace scroll rings, symmetric layout and outside taps passed at mobile widths from 320 to 430 CSS px.");
   if (!focused) await testMarketplace();
 
   async function testMarketplace() {

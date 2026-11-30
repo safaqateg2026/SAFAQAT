@@ -142,13 +142,6 @@
 @media (prefers-reduced-motion: reduce) { .mp-selection-menu { animation: none; } }
 .mp-map-reserved { aspect-ratio: 440 / 370; }
 
-/* Reserve a lane for the fixed scroll control on viewports without side margins. */
-@media (max-width: 80rem) {
-  .mp[data-scroll-control="true"] .mp-main {
-    padding-inline-end: calc(52px + max(1rem, env(safe-area-inset-right), env(safe-area-inset-left)));
-  }
-}
-
 @media (max-width: 30rem) {
   .mp-header > div {
     gap: .5rem;
@@ -156,10 +149,12 @@
   }
   .mp-header-actions { flex-shrink: 0; }
   .mp-main { padding-inline: max(.65rem, env(safe-area-inset-left), env(safe-area-inset-right)); }
-  .mp[data-scroll-control="true"] .mp-main {
-    padding-inline-end: calc(48px + max(.2rem, env(safe-area-inset-left), env(safe-area-inset-right)));
-  }
-  .mp .safaqat-scroll-top-page {
-    inset-inline-end: max(.2rem, env(safe-area-inset-left), env(safe-area-inset-right));
-  }
+}
+
+.mp .safaqat-scroll-top-page {
+  inset-inline-end: max(.65rem, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+
+html:has(.mp) {
+  scroll-padding-block-end: calc(7.5rem + env(safe-area-inset-bottom));
 }
