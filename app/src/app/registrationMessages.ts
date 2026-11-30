@@ -1,6 +1,6 @@
 export const registrationMessages = {
   ar: {
-    title: { sales_representative: "تسجيل مندوب مبيعات", factory: "تسجيل مصنع", merchant: "تسجيل تاجر", supplier: "تسجيل مورد", courier: "تسجيل مقدم شحن وتوصيل", consumer: "تسجيل مستهلك" },
+    title: { sales_representative: "تسجيل مندوب مبيعات شركات", factory: "تسجيل مصنع", merchant: "تسجيل تاجر", supplier: "تسجيل مورد", courier: "تسجيل مقدم شحن وتوصيل", consumer: "تسجيل مستهلك" },
     preview: "معاينة التسجيل المجاني. استخدم بيانات تجريبية فقط. حفظ الحساب والتحقق والتفعيل غير متاحين حاليًا.",
     basics: "البيانات الأساسية", name: "الاسم بالكامل", phone: "رقم المحمول (+20)", email: "البريد الإلكتروني",
     optionalEmail: "البريد الإلكتروني (اختياري)", birth: "تاريخ الميلاد", day: "اليوم", month: "الشهر", year: "السنة",

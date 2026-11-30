@@ -280,7 +280,7 @@ export default function Marketplace({ section, governorates }: { section: View; 
           <span className="mp-icon"><Icon name={role.icon} /></span><span><strong>{t(role.name)}</strong><small>{t(role.description)}</small></span><Icon name="chev" />
         </Link>)}
         <a className="mp-row mp-panel" href="/?registration=sales_representative">
-          <span className="mp-icon"><Icon name="team" /></span><strong>{lang === "ar" ? "تسجيل مندوب مبيعات" : "Sales representative registration"}</strong><Icon name="chev" />
+          <span className="mp-icon"><Icon name="team" /></span><strong>{lang === "ar" ? "تسجيل مندوب مبيعات شركات" : "Sales representative registration"}</strong><Icon name="chev" />
         </a>
         <a className="mp-row mp-panel" href="/?registration=factory">
           <span className="mp-icon"><Icon name="store" /></span><strong>{lang === "ar" ? "تسجيل مصنع" : "Factory registration"}</strong><Icon name="chev" />

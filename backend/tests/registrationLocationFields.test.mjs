@@ -13,31 +13,25 @@ test("registration exposes named location fields", () => {
     "governorateCode",
     "districtCode",
     "latitude",
-    "longitude"
+    "longitude",
+    "locationSource",
+    "locationAccuracy",
+    "locationTimestamp"
   ]) {
     assert.ok(source.includes(`name="${name}"`));
   }
 });
 
-test("coordinates require a confirmed location and locality", () => {
-  assert.ok(source.includes(
-    '!open && confirmed && locality ? confirmed.point[1] : ""'
-  ));
-  assert.ok(source.includes(
-    '!open && confirmed && locality ? confirmed.point[0] : ""'
-  ));
+test("coordinates require a selected point and approved locality selection", () => {
+  assert.match(source, /const selectedPoint = locality \? selection : undefined/);
+  assert.match(source, /name="latitude" value=\{selectedPoint\?\.point\[1\] \?\? ""}/);
+  assert.match(source, /name="longitude" value=\{selectedPoint\?\.point\[0\] \?\? ""}/);
 });
 
-test("address changes invalidate confirmed coordinates", () => {
-  assert.match(
-    source,
-    /setAddress\(event\.target\.value\);\s*setConfirmed\(undefined\);/
-  );
+test("address edits discard the point and invalidate section confirmation", () => {
+  assert.match(source, /setAddress\(event\.target\.value\);\s*setSelection\(undefined\);\s*onEdit\?\.\(\);/);
 });
 
-test("locality changes invalidate confirmed coordinates", () => {
-  assert.match(
-    source,
-    /setLocality\(id\);\s*setConfirmed\(undefined\);/
-  );
+test("locality changes require reconfirmation", () => {
+  assert.match(source, /setLocality\(id\);\s*onEdit\?\.\(\);/);
 });

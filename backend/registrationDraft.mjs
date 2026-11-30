@@ -1,34 +1,92 @@
-import { isEligibleBirthDate } from "../shared/registrationRules.mjs";
+import { createApprovedDistricts } from "./registrationCatalogs.mjs";
+import { isApprovedBusinessActivity } from "./businessActivities.mjs";
+import { getEgyptToday, validatePlate, isEligibleBirthDate } from "../shared/registrationRules.mjs";
 
 const fieldLimits = {
   fullName: 150, businessName: 150, activityCode: 80, premisesAddress: 300,
   address: 300, governorateCode: 20, districtCode: 100, vehicleType: 15,
-  consumerBirthDate: 10, basicConfirmed: 1, latitude: 30, longitude: 30, draftPhone: 10,
+  consumerBirthDate: 10, latitude: 30, longitude: 30, draftPhone: 10,
+  locationSource: 6, locationAccuracy: 30, locationTimestamp: 16, plateLetters: 16, plateDigits: 16,
 };
 
 function allowedFields(role) {
   return Object.keys(fieldLimits).filter(key => {
     if (["businessName", "activityCode", "premisesAddress"].includes(key)) return ["merchant", "supplier"].includes(role);
-    if (["fullName", "consumerBirthDate", "basicConfirmed"].includes(key)) return ["consumer", "merchant"].includes(role);
-    if (key === "vehicleType") return role === "courier";
+    if (["fullName", "consumerBirthDate"].includes(key)) return ["consumer", "merchant"].includes(role);
+    if (["vehicleType", "plateLetters", "plateDigits"].includes(key)) return role === "courier";
     return true;
   });
+}
+
+const districts = createApprovedDistricts();
+const sectionFields = {
+  basics: ["fullName", "consumerBirthDate"],
+  business: ["businessName", "activityCode", "premisesAddress"],
+  vehicle: ["vehicleType", "plateLetters", "plateDigits"],
+  location: ["governorateCode", "districtCode", "address", "locationSource",
+    "latitude", "longitude", "locationAccuracy", "locationTimestamp"],
+  optional: [],
+};
+
+function validSection(section, fields, role, now) {
+  switch (section) {
+    case "basics":
+      return ["consumer", "merchant"].includes(role) && Boolean(fields.fullName?.trim()) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(fields.consumerBirthDate ?? "") &&
+        isEligibleBirthDate(role === "merchant" ? "retailer" : role,
+          ...fields.consumerBirthDate.split("-").map(Number), getEgyptToday(new Date(now * 1000)));
+    case "business":
+      return ["merchant", "supplier"].includes(role) && Boolean(fields.businessName?.trim()) &&
+        Boolean(fields.premisesAddress?.trim()) &&
+        isApprovedBusinessActivity(role === "merchant" ? "retailer" : role, fields.activityCode);
+    case "vehicle":
+      return role === "courier" && ["rider", "car", "truck", "bicycle"].includes(fields.vehicleType) &&
+        validatePlate(fields.plateLetters ?? "", fields.plateDigits ?? "", fields.vehicleType);
+    case "location": {
+      if (!["consumer", "merchant", "supplier", "courier"].includes(role) ||
+          !districts.get(fields.governorateCode)?.has(fields.districtCode) || !fields.address?.trim()) return false;
+      const { locationSource, latitude, longitude, locationAccuracy, locationTimestamp } = fields;
+      if (locationSource === "manual") return !latitude && !longitude && !locationAccuracy && !locationTimestamp;
+      if (!latitude?.trim() || !longitude?.trim() || !Number.isFinite(Number(latitude)) ||
+          !Number.isFinite(Number(longitude)) || Math.abs(Number(latitude)) > 90 ||
+          Math.abs(Number(longitude)) > 180) return false;
+      if (locationSource === "map") return !locationAccuracy && !locationTimestamp;
+      const timestamp = Number(locationTimestamp);
+      const accuracy = Number(locationAccuracy);
+      return locationSource === "device" && Number.isSafeInteger(timestamp) &&
+        timestamp > 0 && timestamp <= (now + 60) * 1000 &&
+        Number.isFinite(accuracy) && accuracy > 0 && accuracy <= 50;
+    }
+    case "optional":
+      return ["merchant", "supplier"].includes(role);
+    default:
+      return false;
+  }
 }
 
 export async function registrationDraft(db, proof, method, input, now) {
   const { verified_subject: subject, verified_email: email, registration_role: role } = proof;
   if (!role || proof.subscriber_id) return null;
   const args = [subject, email.toLowerCase(), role];
-  if (method === "GET") {
-    const row = await db.prepare(`
+  const row = await db.prepare(`
       SELECT fields, step, revision FROM subscriber_registration_draft
       WHERE subject = ?1 AND email = ?2 AND role = ?3
     `).bind(...args).first();
-    return row ? { ...row, role, scope: proof.draftScope, fields: JSON.parse(row.fields) } : { role, scope: proof.draftScope, fields: {}, step: 1, revision: 0 };
+  const previous = row ? JSON.parse(row.fields) : {};
+  const { _confirmations = {}, basicConfirmed: legacyBasic, ...previousFields } = previous;
+  const phone = proof.email_authorized_phone;
+  const confirmations = Object.fromEntries(Object.entries(_confirmations)
+    .filter(([, authorizedPhone]) => phone && authorizedPhone === phone));
+  if (phone && legacyBasic === "1" && validSection("basics", previousFields, role, now)) {
+    confirmations.basics = phone;
+  }
+  if (method === "GET") {
+    return { role, scope: proof.draftScope, fields: previousFields,
+      confirmations: Object.keys(confirmations), step: row?.step ?? 1, revision: row?.revision ?? 0 };
   }
 
   if (input?.scope !== proof.draftScope) return { error: "draft_conflict" };
-  const maximumStep = ["merchant", "supplier"].includes(role) ? 7 : role === "courier" ? 6 : 5;
+  const maximumStep = ["merchant", "supplier", "courier"].includes(role) ? 7 : 5;
   if (!input || !Number.isSafeInteger(input.revision) || input.revision < 0 ||
       !Number.isInteger(input.step) || input.step < 1 || input.step > maximumStep ||
       !input.fields || typeof input.fields !== "object" || Array.isArray(input.fields)) return { error: "invalid_draft" };
@@ -39,23 +97,22 @@ export async function registrationDraft(db, proof, method, input, now) {
     if (key === "draftPhone" && !/^[0-9]{0,10}$/.test(value)) return { error: "invalid_draft" };
     fields[key] = value;
   }
-  if (fields.basicConfirmed) {
-    if (fields.basicConfirmed !== "1" ||
-        !proof.email_authorized_phone ||
-        !fields.fullName?.trim() ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(fields.consumerBirthDate || "")) {
-      return { error: "invalid_draft" };
+  for (const section of Object.keys(confirmations)) {
+    if (sectionFields[section]?.some(key => (previousFields[key] ?? "") !== (fields[key] ?? ""))) {
+      delete confirmations[section];
     }
-    const [year, month, day] =
-      fields.consumerBirthDate.split("-").map(Number);
-    if (!isEligibleBirthDate(
-      role === "merchant" ? "retailer" : "consumer",
-      year, month, day
-    )) return { error: "invalid_draft" };
+  }
+  if (input.confirm !== undefined) {
+    if (!phone || !validSection(input.confirm, fields, role, now)) return { error: "invalid_section" };
+    if (input.confirm === "location" && fields.locationSource === "device" &&
+        !confirmations.location && Number(fields.locationTimestamp) < (now - 300) * 1000) {
+      return { error: "stale_location" };
+    }
+    confirmations[input.confirm] = phone;
   }
 
   const step = Math.min(input.step, proof.email_authorized_phone ? maximumStep : 2);
-  const row = await db.prepare(`
+  const saved = await db.prepare(`
     INSERT INTO subscriber_registration_draft(subject, email, role, fields, step, revision, updated_at)
     SELECT ?1, ?2, ?3, ?4, ?5, 1, ?7 WHERE ?6 = 0 OR EXISTS (
       SELECT 1 FROM subscriber_registration_draft WHERE subject = ?1 AND email = ?2 AND role = ?3
@@ -63,6 +120,7 @@ export async function registrationDraft(db, proof, method, input, now) {
     ON CONFLICT(subject, email, role) DO UPDATE SET
       fields = excluded.fields, step = excluded.step, revision = revision + 1, updated_at = excluded.updated_at
     WHERE revision = ?6 RETURNING revision, step
-  `).bind(...args, JSON.stringify(fields), step, input.revision, now).first();
-  return row ?? { error: "draft_conflict" };
+  `).bind(...args, JSON.stringify({ ...fields, _confirmations: confirmations }), step, input.revision, now).first();
+  if (!saved) return { error: "draft_conflict" };
+  return input.confirm ? { ...saved, confirmations: Object.keys(confirmations) } : saved;
 }

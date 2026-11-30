@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Language } from "./landingMessages";
 import { registrationMessages } from "./registrationMessages";
 import { governorates, initialCenter, loadRegistrationMap, resolveRegistrationDistrict, type Boundary, type MapIndex, type Point } from "./registrationGeography";
@@ -6,8 +6,12 @@ import RegistrationLocalityPicker from "./RegistrationLocalityPicker";
 import { normalizeLocalityName, indexAreas, loadAreas, loadAreaMap, suggestArea, type CuratedArea, type InternalAreaMap } from "./registrationLocalities";
 
 const size = [640, 420] as const;
+type SelectedPoint = { point: Point; reading?: { accuracy: number; timestamp: number } };
 
-export default function RegistrationLocation({ language, initial }: { language: Language; initial?: Record<string, string> }) {
+export default function RegistrationLocation({ language, initial, disabled, onEdit, confirmation }: {
+  language: Language; initial?: Record<string, string>; disabled?: boolean;
+  onEdit?: () => void; confirmation?: ReactNode;
+}) {
   const copy = registrationMessages[language];
   const [governorate, setGovernorate] = useState(initial?.governorateCode ?? "");
   const [locality, setLocality] = useState(initial?.districtCode ?? "");
@@ -20,10 +24,15 @@ export default function RegistrationLocation({ language, initial }: { language: 
   const [accuracy, setAccuracy] = useState(Infinity);
   const [center, setCenter] = useState<Point>(initialCenter);
   const [pin, setPin] = useState<Point>();
-  const [confirmed, setConfirmed] = useState<{ point: Point; district: string } | undefined>(() => {
-    if (!initial?.latitude || !initial.longitude || !initial.districtCode) return undefined;
-    const point = [Number(initial.longitude), Number(initial.latitude)] as Point;
-    return point.every(Number.isFinite) ? { point, district: initial.districtCode } : undefined;
+  const [reading, setReading] = useState<SelectedPoint["reading"]>();
+  const [selection, setSelection] = useState<SelectedPoint | undefined>(() => {
+    if (!initial?.latitude || !initial.longitude || !initial.districtCode ||
+        !["map", "device"].includes(initial.locationSource)) return undefined;
+    const point: Point = [Number(initial.longitude), Number(initial.latitude)];
+    if (!point.every(Number.isFinite)) return undefined;
+    return { point, reading: initial.locationSource === "device"
+      ? { accuracy: Number(initial.locationAccuracy), timestamp: Number(initial.locationTimestamp) }
+      : undefined };
   });
   const [scale, setScale] = useState(27);
   const [error, setError] = useState<"mapUnavailable" | "gpsUnavailable" | null>(null);
@@ -184,6 +193,7 @@ export default function RegistrationLocation({ language, initial }: { language: 
     const ar = language === "ar";
     setOpen(true);
     setPin(undefined);
+    setReading(undefined);
     setAccuracy(Infinity);
     setError(null);
     setGpsFeedback("");
@@ -237,12 +247,14 @@ export default function RegistrationLocation({ language, initial }: { language: 
             c.accuracy <= 0 ||
             Math.abs(c.latitude) > 90 ||
             Math.abs(c.longitude) > 180 ||
+            !Number.isFinite(position.timestamp) ||
             Math.abs(Date.now() - position.timestamp) > 60000) return;
 
         if (!best || c.accuracy < best.coords.accuracy) {
           best = position;
           const point: Point = [c.longitude, c.latitude];
           setPin(point);
+          setReading({ accuracy: c.accuracy, timestamp: position.timestamp });
           setAccuracy(c.accuracy);
           setCenter(point);
           setScale(c.accuracy <= 100 ? 12000 : 750);
@@ -282,15 +294,27 @@ export default function RegistrationLocation({ language, initial }: { language: 
     requestId.current.id++;
     setLocating(false);
     setAccuracy(Infinity);
+    setReading(undefined);
     setError(null);
     setPin(point);
   }
 
+  const selectedPoint = locality ? selection : undefined;
   const mapError = error && copy[error];
   return (
-    <fieldset>
+    <fieldset disabled={disabled}>
       <legend>{copy.location}</legend>
       <button type="button" onClick={detect}>{copy.gps}</button>
+      <button type="button" onClick={() => {
+        closeMap();
+        setOpen(true);
+        setError(null);
+        setGpsFeedback("");
+        setPin(selection?.point);
+        setReading(selection?.reading);
+        setAccuracy(selection?.reading?.accuracy ?? Infinity);
+        if (selection) setCenter(selection.point);
+      }}>{language === "ar" ? "اختيار نقطة على الخريطة" : "Choose a point on the map"}</button>
       {open && <div className="registration-map">
         <canvas ref={canvas} width={size[0]} height={size[1]} tabIndex={0} aria-label={copy.mapGuide}
           onKeyDown={event => {
@@ -323,7 +347,7 @@ export default function RegistrationLocation({ language, initial }: { language: 
           suggestion ? copy.gpsSuggestedLocality.replace("{name}", suggestion.label) : match ? copy.gpsReviewLocality : copy.mapGuide)}</p>
         {pin && Number.isFinite(accuracy) && <p role="status">
           {language === "ar" ? "دقة الموقع المقدّرة: " : "Estimated accuracy: "}
-          {Math.ceil(accuracy)} {language === "ar" ? "متر" : "m"}
+          {accuracy} {language === "ar" ? "متر" : "m"}
         </p>}
         {gpsFeedback && <p role="status">{gpsFeedback}</p>}
         <div className="registration-actions">
@@ -335,7 +359,8 @@ export default function RegistrationLocation({ language, initial }: { language: 
             if (!pin || !match) return;
             setGovernorate(match.parent);
             setLocality(suggestion?.id ?? "");
-            setConfirmed({ point: pin, district: match.code });
+            setSelection({ point: pin, reading });
+            onEdit?.();
             closeMap();
           }}>{copy.confirmLocation}</button>
           <button type="button" onClick={closeMap}>{copy.cancel}</button>
@@ -363,20 +388,24 @@ export default function RegistrationLocation({ language, initial }: { language: 
           closeMap();
           setGovernorate(id);
           setLocality("");
-          setConfirmed(undefined);
+          setSelection(undefined);
+          onEdit?.();
         }}
       />
       <RegistrationLocalityPicker language={language} key={activeGovernorate}
         enabled={!!activeGovernorate} records={records} value={suggestion?.id ?? (activeGovernorate === governorate ? locality : "")}
         loading={!!activeGovernorate && !activeCatalog} failed={activeCatalog?.failed === true}
         onSelect={id => {
-          if (open && match) {
+          if (open && match && pin && !locating && (!reading || reading.accuracy <= 50)) {
             setGovernorate(match.parent);
-            setConfirmed(undefined);
+            setSelection({ point: pin, reading });
             closeMap();
+          } else {
+            if (open) closeMap();
+            setSelection(undefined);
           }
           setLocality(id);
-          setConfirmed(undefined);
+          onEdit?.();
         }} />
       <label>{copy.address}<input
         name="address"
@@ -385,16 +414,25 @@ export default function RegistrationLocation({ language, initial }: { language: 
         value={address}
         onChange={event => {
           setAddress(event.target.value);
-          setConfirmed(undefined);
+          setSelection(undefined);
+          onEdit?.();
         }}
       /></label>
       <input type="hidden" name="governorateCode" value={governorate} />
       <input type="hidden" name="districtCode" value={locality} />
-      <input type="hidden" name="latitude"
-        value={!open && confirmed && locality ? confirmed.point[1] : ""} />
-      <input type="hidden" name="longitude"
-        value={!open && confirmed && locality ? confirmed.point[0] : ""} />
-      {confirmed && !open && <p role="status">{copy.locationConfirmed}</p>}
+      <input type="hidden" name="latitude" value={selectedPoint?.point[1] ?? ""} />
+      <input type="hidden" name="longitude" value={selectedPoint?.point[0] ?? ""} />
+      <input type="hidden" name="locationSource" value={selectedPoint?.reading ? "device" : selectedPoint ? "map" : "manual"} />
+      <input type="hidden" name="locationAccuracy" value={selectedPoint?.reading?.accuracy ?? ""} />
+      <input type="hidden" name="locationTimestamp" value={selectedPoint?.reading?.timestamp ?? ""} />
+      <p role="status">{selection?.reading
+        ? (language === "ar" ? `موقع الجهاز · الدقة المقدّرة ${selection.reading.accuracy} متر` : `Device location · estimated accuracy ${selection.reading.accuracy} m`)
+        : selection ? (language === "ar" ? "نقطة مختارة على الخريطة" : "Manually selected map point")
+          : (language === "ar" ? "عنوان مدخل يدويًا" : "Manually entered address")}</p>
+      {selection && <button type="button" onClick={() => { setSelection(undefined); onEdit?.(); }}>
+        {language === "ar" ? "استخدام العنوان بدون إحداثيات" : "Use address without coordinates"}
+      </button>}
+      {!open && confirmation}
     </fieldset>
   );
 }

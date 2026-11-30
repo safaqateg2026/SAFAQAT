@@ -5,9 +5,9 @@ import type { RegistrationRole } from "./RegistrationPreview";
 
 const url = "/api/auth/google/phone/draft";
 const names = new Set(["fullName", "businessName", "activityCode", "premisesAddress", "address",
-  "governorateCode", "districtCode", "vehicleType", "consumerBirthDate", "latitude", "longitude", "draftPhone", "basicConfirmed"]);
+  "governorateCode", "districtCode", "vehicleType", "consumerBirthDate", "latitude", "longitude", "draftPhone", "locationSource", "locationAccuracy", "locationTimestamp", "plateLetters", "plateDigits"]);
 
-export type Draft = { role: RegistrationRole; fields: Record<string, string>; step: number; revision: number; scope: string };
+export type Draft = { role: RegistrationRole; fields: Record<string, string>; step: number; revision: number; scope: string; confirmations: string[] };
 
 export default function RegistrationDraft({ role, language, children }: {
   role: RegistrationRole;
@@ -112,7 +112,8 @@ export default function RegistrationDraft({ role, language, children }: {
 
     async function confirm(event: Event) {
       event.preventDefault();
-      const { done } = (event as CustomEvent<{
+      const { section, nextStep, done } = (event as CustomEvent<{
+        section: string; nextStep: number;
         done: (ok: boolean) => void
       }>).detail;
 
@@ -132,8 +133,7 @@ export default function RegistrationDraft({ role, language, children }: {
         if (closed || saving || conflict) return;
 
         const data = JSON.parse(snapshot());
-        data.fields.basicConfirmed = "1";
-        data.step = 4;
+        data.step = nextStep;
         const value = JSON.stringify(data);
 
         const response = await fetch(url, {
@@ -141,7 +141,7 @@ export default function RegistrationDraft({ role, language, children }: {
           cache: "no-store",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            ...data, revision: revision.value, scope
+            ...data, confirm: section, revision: revision.value, scope
           })
         });
 
@@ -154,7 +154,7 @@ export default function RegistrationDraft({ role, language, children }: {
 
         const saved = await response.json();
         revision.value = saved.revision;
-        if (saved.step !== 4) return;
+        if (!saved.confirmations?.includes(section)) return;
 
         sent = value;
         pending = value;
@@ -165,10 +165,11 @@ export default function RegistrationDraft({ role, language, children }: {
       } finally {
         confirming = false;
         done(ok);
+        change();
       }
     }
 
-    form.addEventListener("safaqat-confirm-basics", confirm);
+    form.addEventListener("safaqat-confirm-section", confirm);
 
     const observer = new MutationObserver(records => {
       if (records.some(({ target }) => target instanceof HTMLInputElement && names.has(target.name))) change();
@@ -184,7 +185,7 @@ export default function RegistrationDraft({ role, language, children }: {
       closed = true;
       window.clearTimeout(timer);
       observer.disconnect();
-      form.removeEventListener("safaqat-confirm-basics", confirm);
+      form.removeEventListener("safaqat-confirm-section", confirm);
       form.removeEventListener("input", change);
       form.removeEventListener("toggle", transition, true);
       window.removeEventListener("online", flush);

@@ -1,5 +1,5 @@
 /* Keep application navigation network-first and cache only the versioned splash and offline notice. */
-const CACHE = "safaqat-offline-v6";
+const CACHE = "safaqat-offline-v7";
 const OFFLINE = "/offline.html";
 const SPLASH = "/images/safaqat-luminous-v4.webp";
 
@@ -37,7 +37,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (event.request.mode !== "navigate") return;
-  event.respondWith(fetch(event.request).catch(async () => {
+  event.respondWith(fetch(event.request, { cache: "no-cache" }).catch(async () => {
     const offline = await (await caches.open(CACHE)).match(OFFLINE);
     return offline || Response.error();
   }));
