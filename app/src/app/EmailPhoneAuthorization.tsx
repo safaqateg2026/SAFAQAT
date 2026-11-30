@@ -49,9 +49,9 @@ const copy = {
   },
 };
 
-export default function EmailPhoneAuthorization({ language, verified, onAuthorized, initialPhone = "" }: {
+export default function EmailPhoneAuthorization({ language, verified, active, onAuthorized, initialPhone = "" }: {
   language: Language;
-  verified: boolean; initialPhone?: string;
+  verified: boolean; active: boolean; initialPhone?: string;
   onAuthorized: (phone: string | null) => void;
 }) {
   const text = copy[language];
@@ -102,18 +102,14 @@ export default function EmailPhoneAuthorization({ language, verified, onAuthoriz
   const code = entry && entry.challengeId === challengeId ? entry.value : "";
   const focusChallengeId = challenge?.sent && !editing && progress?.deliveryReady ? challengeId : undefined;
   useEffect(() => {
-    if (!focusChallengeId || busy || focusedChallenge.current === focusChallengeId) return;
-    const input = codeInput.current;
-    if (!input) return;
-    const focus = () => {
-      input.focus({ preventScroll: true });
-      if (document.activeElement === input) focusedChallenge.current = focusChallengeId;
-    };
-    focus();
-    const section = input.closest("details");
-    if (section && !section.open) section.addEventListener("toggle", focus, { once: true });
-    return () => section?.removeEventListener("toggle", focus);
-  }, [focusChallengeId, busy]);
+    if (!active || !focusChallengeId || busy || focusedChallenge.current === focusChallengeId) return;
+    const frame = requestAnimationFrame(() => {
+      const input = codeInput.current;
+      input?.focus();
+      if (input && document.activeElement === input) focusedChallenge.current = focusChallengeId;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, focusChallengeId, busy]);
   useEffect(() => {
     if (!challenge) return;
     const seconds = challenge.resendIn || challenge.expiresIn;

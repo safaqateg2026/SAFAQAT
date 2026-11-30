@@ -8,8 +8,8 @@ import { normalizeLocalityName, indexAreas, loadAreas, loadAreaMap, suggestArea,
 const size = [640, 420] as const;
 type SelectedPoint = { point: Point; reading?: { accuracy: number; timestamp: number } };
 
-export default function RegistrationLocation({ language, initial, disabled, onEdit, confirmation }: {
-  language: Language; initial?: Record<string, string>; disabled?: boolean;
+export default function RegistrationLocation({ language, initial, disabled, active = true, onEdit, confirmation }: {
+  language: Language; initial?: Record<string, string>; disabled?: boolean; active?: boolean;
   onEdit?: () => void; confirmation?: ReactNode;
 }) {
   const copy = registrationMessages[language];
@@ -17,6 +17,7 @@ export default function RegistrationLocation({ language, initial, disabled, onEd
   const [locality, setLocality] = useState(initial?.districtCode ?? "");
   const [address, setAddress] = useState(initial?.address ?? "");
   const [open, setOpen] = useState(false);
+  const [wasActive, setWasActive] = useState(active);
   const [map, setMap] = useState<MapIndex>();
   const [resolution, setResolution] = useState<{ point: Point; result?: { area: Boundary; boundaries: Boundary[] } }>();
   const [catalog, setCatalog] = useState<{ code: string; items: CuratedArea[]; failed?: true }>();
@@ -53,6 +54,13 @@ export default function RegistrationLocation({ language, initial, disabled, onEd
   const suggestion = suggestedId ? records.find(record => record.id === suggestedId) : undefined;
   const boundaries = resolved?.boundaries ?? map?.outline;
   const pinPending = !!(open && pin && map && (resolution?.point !== pin || (!!match && !gpsMap)));
+
+  useEffect(() => {
+    if (!active) {
+      requestId.current.id++;
+      stopLocation.current();
+    }
+  }, [active]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -300,6 +308,14 @@ export default function RegistrationLocation({ language, initial, disabled, onEd
   }
 
   const selectedPoint = locality ? selection : undefined;
+  if (wasActive !== active) {
+    setWasActive(active);
+    if (!active) {
+      setLocating(false);
+      setOpen(false);
+    }
+  }
+
   const mapError = error && copy[error];
   return (
     <fieldset disabled={disabled}>

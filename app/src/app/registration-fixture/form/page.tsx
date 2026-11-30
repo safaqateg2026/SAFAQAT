@@ -4,7 +4,6 @@ import { useState } from "react";
 import type { Language } from "../../landingMessages";
 import RegistrationPreview, { type RegistrationRole } from "../../RegistrationPreview";
 import "../../RegistrationPreview.css";
-import ScrollProgressRegion from "../../ScrollProgressRegion";
 
 export default function RegistrationAcceptanceFixture() {
   const [role, setRole] = useState<RegistrationRole>("courier");
@@ -15,6 +14,7 @@ export default function RegistrationAcceptanceFixture() {
     <div className="registration-acceptance-fixture-controls">
       <label>Role<select value={role} onChange={event => setRole(event.target.value as RegistrationRole)}>
         <option value="courier">Courier</option><option value="merchant">Merchant</option><option value="supplier">Supplier</option>
+        <option value="consumer">Consumer</option><option value="sales_representative">Company sales representative</option><option value="factory">Factory</option>
       </select></label>
       <label>Language<select value={language} onChange={event => setLanguage(event.target.value as Language)}>
         <option value="ar">Arabic</option><option value="en">English</option>
@@ -24,9 +24,6 @@ export default function RegistrationAcceptanceFixture() {
         <option value="truck">Transport vehicle</option><option value="bicycle">Bicycle</option>
       </select></label>
     </div>
-    <ScrollProgressRegion scrollLabel={language === "ar" ? "نموذج التسجيل" : "Registration form"}
-      topLabel={language === "ar" ? "العودة إلى الأعلى" : "Back to top"}>
-      <RegistrationPreview key={`${role}-${language}-${vehicleType}`} role={role} language={language} initialVehicleType={vehicleType} />
-    </ScrollProgressRegion>
+    <RegistrationPreview key={`${role}-${language}-${vehicleType}`} role={role} language={language} initialVehicleType={vehicleType} preview />
   </main>;
 }

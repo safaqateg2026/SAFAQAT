@@ -58,8 +58,7 @@ export default function RegistrationDraft({ role, language, children }: {
       for (const field of Array.from(form.elements)) {
         if (field instanceof HTMLInputElement && names.has(field.name)) fields[field.name] = field.value;
       }
-      const expanded = form.querySelector<HTMLDetailsElement>("details[open]:not([hidden])[data-step]");
-      return JSON.stringify({ fields, step: Number(expanded?.dataset.step ?? initialStep) });
+      return JSON.stringify({ fields, step: Number(form.dataset.registrationStage ?? initialStep) });
     };
     sent = snapshot();
 
@@ -172,11 +171,11 @@ export default function RegistrationDraft({ role, language, children }: {
     form.addEventListener("safaqat-confirm-section", confirm);
 
     const observer = new MutationObserver(records => {
-      if (records.some(({ target }) => target instanceof HTMLInputElement && names.has(target.name))) change();
+      if (records.some(record => record.attributeName === "data-registration-stage")) transition();
+      else if (records.some(({ target }) => target instanceof HTMLInputElement && names.has(target.name))) change();
     });
-    observer.observe(form, { subtree: true, attributes: true, attributeFilter: ["value"] });
+    observer.observe(form, { subtree: true, attributes: true, attributeFilter: ["value", "data-registration-stage"] });
     form.addEventListener("input", change);
-    form.addEventListener("toggle", transition, true);
     window.addEventListener("online", flush);
     window.addEventListener("pagehide", transition);
     document.addEventListener("visibilitychange", visibility);
@@ -187,17 +186,16 @@ export default function RegistrationDraft({ role, language, children }: {
       observer.disconnect();
       form.removeEventListener("safaqat-confirm-section", confirm);
       form.removeEventListener("input", change);
-      form.removeEventListener("toggle", transition, true);
       window.removeEventListener("online", flush);
       window.removeEventListener("pagehide", transition);
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [draft]);
 
-  return <div ref={root}>
-    {draft === undefined ? <p role="status">{ar ? "جارٍ استعادة التسجيل…" : "Restoring registration…"}</p> :
+  return <div ref={root} className="registration-draft">
+    {draft === undefined ? <p className="registration-draft-status" role="status">{ar ? "جارٍ استعادة التسجيل…" : "Restoring registration…"}</p> :
       draft && children(draft)}
-    {(status === "offline" || status === "conflict" || draft === null) && <p role="status">
+    {(status === "offline" || status === "conflict" || draft === null) && <p className="registration-draft-status" role="status">
       {status === "conflict"
         ? (ar ? "تغيرت المسودة في جهاز أو تبويب آخر. أعد تحميل الصفحة لاستعادتها." : "This draft changed in another tab or device. Reload to restore it.")
         : (ar ? "تعذر الوصول إلى حفظ المسودة. تحقق من الاتصال وتسجيل الدخول." : "Draft storage is unavailable. Check your connection and sign-in.")}

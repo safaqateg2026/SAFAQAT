@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePwaInstall, type InstallNotice } from "./usePwaInstall";
 import { landingMessages, type Language } from "./landingMessages";
 import { useStandaloneRootBack } from "./useStandaloneRootBack";
-import ScrollProgressRegion from "./ScrollProgressRegion";
 import RegistrationDraft from "./RegistrationDraft";
 import RegistrationPreview, { type RegistrationRole } from "./RegistrationPreview";
 import { registrationMessages } from "./registrationMessages";
@@ -453,21 +452,17 @@ export default function SafaqatLanding() {
               {googleCopy.code} <code dir="ltr">{googleFailure}</code>
             </p>
           )}
-          {dialog?.registration && embeddedAndroid && <p>{googleCopy.browser}</p>}
-          {dialog?.registration && <ScrollProgressRegion
-            scrollLabel={registrationMessages[language].title[dialog.registration]}
-            topLabel={language === "ar" ? "العودة إلى الأعلى" : "Back to top"}>
-            {verifiedEmail && typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" &&
+          {dialog?.registration && (
+            verifiedEmail && typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" &&
               googleStatus.role === dialog.registration ?
               <RegistrationDraft key={verifiedEmail + ":" + dialog.registration} role={dialog.registration} language={language}>
                 {draft => <RegistrationPreview role={dialog.registration!} language={language} googleEnabled
-                  canRestartEnrollment={canRestartEnrollment} verifiedEmail={verifiedEmail} draft={draft} />}
+                  canRestartEnrollment={canRestartEnrollment} embeddedAndroid={embeddedAndroid} verifiedEmail={verifiedEmail} draft={draft} />}
               </RegistrationDraft> :
               <RegistrationPreview key={dialog.registration + ":" + (verifiedEmail ?? "")}
                 role={dialog.registration} language={language} googleEnabled={googleEnabled}
-                canRestartEnrollment={canRestartEnrollment} verifiedEmail={typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" && googleStatus.role !== dialog.registration ? undefined : verifiedEmail} />}
-
-          </ScrollProgressRegion>}
+                canRestartEnrollment={canRestartEnrollment} embeddedAndroid={embeddedAndroid} verifiedEmail={typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" && googleStatus.role !== dialog.registration ? undefined : verifiedEmail} />
+          )}
           {dialog?.shareUrl && (
             <input className="safaqat-share-link" aria-label={messages.shareLink} dir="ltr" readOnly value={dialog.shareUrl} onFocus={event => event.currentTarget.select()} />
           )}
