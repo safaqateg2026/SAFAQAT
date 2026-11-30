@@ -964,12 +964,17 @@
   gap: .65rem;
 }
 
-.safaqat-registration .registration-stage-dock button {
+.registration-stage-dock .registration-stage-width[data-scroll-control="true"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) 44px;
+  align-items: center;
+}
+
+.safaqat-registration .registration-stage-dock button:not(.safaqat-scroll-top) {
   min-block-size: 44px;
   overflow-wrap: anywhere;
 }
 
-.safaqat-registration .registration-stage-dock button:last-child:not(:disabled) {
+.safaqat-registration .registration-stage-dock button:nth-child(2):not(:disabled) {
   color: #2d1234;
   background: linear-gradient(145deg, #ffe7a0, #d8a447);
 }
@@ -980,3 +985,12 @@
 }
 
 .registration-acceptance-fixture .registration-seal-nav { padding-block-start: .7rem; }
+
+.safaqat-registration .registration-stage-dock .safaqat-scroll-top {
+  min-height: 44px;
+  padding: 3px;
+  border: 0;
+  border-radius: 50%;
+  background: conic-gradient(#ffd366 var(--scroll-progress, 0%), #5c286d 0);
+  color: #ffd366;
+}

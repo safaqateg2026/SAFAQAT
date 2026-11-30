@@ -14,6 +14,7 @@ import { GmailVerification } from "./ContactVerification";
 import ContextHelp from "./ContextHelp";
 import EmailPhoneAuthorization from "./EmailPhoneAuthorization";
 import "./RegistrationPreview.css";
+import { ScrollToTop } from "./ScrollProgressRegion";
 import type { Draft } from "./RegistrationDraft";
 import MembershipCard from "./MembershipCard";
 
@@ -97,6 +98,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const restoredStep = draft && draft.step >= 3 ? draft.step : firstIncomplete;
   const activeStep = Math.min(requestedStep ?? (preview ? 1 : restoredStep), lastAccessible);
   const viewport = useRef<HTMLDivElement>(null);
+  const scrollContent = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const previousStep = useRef(activeStep);
   useEffect(() => {
@@ -302,7 +304,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
       </ol>
     </nav>
     <div className="registration-stage-scroll" ref={viewport} role="region" aria-label={label} tabIndex={0}>
-      <div className="registration-stage-width">
+      <div className="registration-stage-width" ref={scrollContent}>
         {(googleEnabled || preview) && <MembershipCard language={language} role={copy.title[role]}
           name={businessName.trim() || name.trim()} />}
         <header className="registration-stage-header">
@@ -316,11 +318,13 @@ export default function RegistrationPreview({ role, language, initialVehicleType
       </div>
     </div>
     <nav className="registration-stage-dock" aria-label={ar ? "التنقل بين الخطوات" : "Stage navigation"}>
-      <div className="registration-stage-width">
+      <div className="registration-stage-width" data-scroll-control={activeStep > 2}>
         <button type="button" disabled={activeStep <= 1 || Boolean(saving)}
           onClick={() => setRequestedStep(activeStep - 1)}>{ar ? "السابق" : "Previous"}</button>
         <button type="button" disabled={activeStep >= lastAccessible || Boolean(saving)}
           onClick={() => setRequestedStep(activeStep + 1)}>{ar ? "التالي" : "Next"}</button>
+        {activeStep > 2 && <ScrollToTop viewport={viewport} content={scrollContent}
+          topLabel={ar ? "العودة إلى الأعلى" : "Back to top"} />}
       </div>
     </nav>
   </form>;

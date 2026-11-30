@@ -136,3 +136,10 @@
 @keyframes mp-selection-appear { from { opacity: .6; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .mp-selection-menu { animation: none; } }
 .mp-map-reserved { aspect-ratio: 440 / 370; }
+
+/* Reserve a lane for the fixed scroll control on viewports without side margins. */
+@media (max-width: 80rem) {
+  .mp[data-scroll-control="true"] .mp-main {
+    padding-inline-end: calc(52px + max(1rem, env(safe-area-inset-right), env(safe-area-inset-left)));
+  }
+}
