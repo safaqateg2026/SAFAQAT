@@ -155,3 +155,33 @@ test("staging Pages routes Google start and callback on the canonical host", asy
   assert.equal(disabled.status, 503);
   assert.deepEqual(await disabled.json(), { error: "google_auth_disabled" });
 });
+
+test("production enrollment can be configured independently of account activation", async t => {
+  const { database } = databaseForTest(t);
+  const configured = {
+    ...env, DB: database, GOOGLE_AUTH_ENABLED: "true", GOOGLE_PENDING_ENROLLMENT_ENABLED: "true",
+    GOOGLE_CLIENT_ID: "production-test.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "synthetic-production-secret",
+    GMAIL_CLIENT_ID: "synthetic-mail-id", GMAIL_CLIENT_SECRET: "synthetic-mail-secret",
+    GMAIL_REFRESH_TOKEN: "synthetic-refresh", PHONE_EMAIL_CODE_HMAC_SECRET: "01".repeat(32),
+  };
+  const request = (path, settings = configured, options) => onRequest({
+    request: new Request(origin + path, options), env: settings,
+  });
+  assert.deepEqual(await (await request("/api/auth/google/config", { ...configured, GMAIL_REFRESH_TOKEN: "" })).json(),
+    { enrollmentEnabled: false });
+  const capability = await request("/api/auth/google/config");
+  assert.match(capability.headers.get("Cache-Control"), /no-store/);
+  assert.deepEqual(await capability.json(), { enrollmentEnabled: true });
+  assert.equal((await request("/api/auth/google/status")).status, 401);
+  assert.equal((await request("/api/auth/google/phone/status")).status, 401);
+  assert.equal((await request("/api/account/profile")).status, 503);
+  assert.equal((await request("/api/registration/complete")).status, 503);
+  const start = await request("/api/auth/google/start", configured, {
+    method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.5" },
+  });
+  assert.equal(start.status, 303);
+  const authorization = new URL(start.headers.get("Location"));
+  assert.equal(authorization.searchParams.get("redirect_uri"), origin + "/api/auth/google/callback");
+  assert.match(start.headers.get("Set-Cookie"), /Secure/);
+  assert.doesNotMatch(start.headers.get("Set-Cookie"), /Domain=/i);
+});

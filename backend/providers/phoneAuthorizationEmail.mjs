@@ -17,7 +17,14 @@ function base64Utf8(value) {
 }
 
 export async function sendPhoneAuthorizationEmail(env, { email, phone, code, id, linkToken }, fetcher = fetch) {
-  if (!phoneEmailDeliveryConfigured(env) || typeof email !== "string" || email.length > 254 ||
+  let origin;
+  try {
+    origin = new URL(env.APP_ORIGIN);
+  } catch {
+    return false;
+  }
+  if (origin.protocol !== "https:" || origin.origin !== env.APP_ORIGIN ||
+      !phoneEmailDeliveryConfigured(env) || typeof email !== "string" || email.length > 254 ||
       !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email) ||
       !/^\+201[0125][0-9]{8}$/.test(phone) || !/^[0-9]{6}$/.test(code) ||
       !/^[a-f0-9-]{36}$/.test(id)) return false;
@@ -53,12 +60,12 @@ export async function sendPhoneAuthorizationEmail(env, { email, phone, code, id,
     `From: SAFAQAT <${sender}>`,
     `To: <${email}>`,
     `Subject: =?UTF-8?B?${subject}?=`,
-    `Message-ID: <${id}@safaqat-testing.pages.dev>`,
+    `Message-ID: <${id}@${origin.hostname}>`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     "",
     ...mimePart("plain", code),
-    ...mimePart("html", phoneAuthorizationCard(code, linkToken)),
+    ...mimePart("html", phoneAuthorizationCard(code, linkToken, origin.origin)),
     "--" + boundary + "--",
     "",
   ].join("\r\n");

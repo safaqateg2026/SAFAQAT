@@ -10,11 +10,11 @@ const phone = "+201012345678";
 const otherPhone = "+201112345678";
 const previous = "+201512345678";
 
-async function setup(t) {
+async function setup(t, base = origin) {
   const { database, sql } = databaseForTest(t);
   let now = t0;
   const env = {
-    DB: database, APP_ORIGIN: origin, GOOGLE_PENDING_ENROLLMENT_ENABLED: "true",
+    DB: database, APP_ORIGIN: base, GOOGLE_PENDING_ENROLLMENT_ENABLED: "true",
     ACCOUNTS_ENABLED: "true", GOOGLE_AUTH_ENABLED: "true",
     GMAIL_CLIENT_ID: "synthetic-client", GMAIL_CLIENT_SECRET: "synthetic-secret",
     GMAIL_REFRESH_TOKEN: "synthetic-refresh",
@@ -53,6 +53,9 @@ async function setup(t) {
     assert.equal(html.match(/class="safaqat-code"/g).length, 1);
     assert.doesNotMatch(html, /<script|<button/);
     assert.match(html, /<body bgcolor="#24082b"/);
+    assert.ok(html.includes(base + "/images/otp-card/"));
+    assert.ok(html.includes(base + "/confirm-phone/#"));
+    assert.ok(message.includes("@" + new URL(base).hostname + ">"));
     assert.doesNotMatch(html, /right-instruction|922361/);
     links.push(html.match(/confirm-phone\/#([a-f0-9]{64})/)[1]);
     sent.push(code);
@@ -68,8 +71,8 @@ async function setup(t) {
     return "__Host-safaqat_google_registration=" + token;
   }
   const cookie = await proof();
-  const call = (action, body, { Cookie = cookie, Origin = origin, ...init } = {}) => handleGooglePhoneAuthorization(
-    new Request(origin + "/api/auth/google/phone/" + action, {
+  const call = (action, body, { Cookie = cookie, Origin = base, ...init } = {}) => handleGooglePhoneAuthorization(
+    new Request(base + "/api/auth/google/phone/" + action, {
       method: body === undefined ? "GET" : "POST",
       headers: { Cookie, Origin, "Content-Type": "application/json" },
       ...(body !== undefined && { body: JSON.stringify(body) }), ...init,
@@ -260,4 +263,17 @@ test("draft recovery is account and flow scoped, rejects documents and protects 
   assert.equal((await call("draft", { ...permitted, revision: 1 }, { Cookie: device })).status, 409);
   const other = await proof("d", "another-subject");
   assert.deepEqual((await (await call("draft", undefined, { Cookie: other })).json()).fields, {});
+});
+
+
+test("production enrollment authorizes only on its own origin and uses its own OTP links", async t => {
+  const production = "https://safaqat-59e.pages.dev";
+  const { env, call, sent } = await setup(t, production);
+  env.ACCOUNTS_ENABLED = "false";
+  assert.equal((await call("status", undefined, { Origin: origin })).status, 403);
+  const result = await call("start", { phone });
+  assert.equal(result.status, 200);
+  const { challenge } = await result.json();
+  assert.equal(challenge.expiresIn, 120);
+  assert.equal((await call("confirm", { id: challenge.id, code: sent[0] })).status, 200);
 });

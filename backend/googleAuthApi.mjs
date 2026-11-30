@@ -11,7 +11,7 @@ const sessionSeconds = 3600;
 const encoder = new TextEncoder();
 const registrationRoles = new Set(["merchant", "supplier", "courier", "consumer", "sales_representative", "factory"]);
 const validState = /^[a-f0-9]{64}$/;
-const stagingOrigin = "https://safaqat-testing.pages.dev";
+
 
 function registrationLocation(role) {
   return "/?registration=" + role;
@@ -31,7 +31,7 @@ function response(status, { error, location, body, cookies = [] }) {
 }
 
 export function googleAuthConfigured(env) {
-  return env.GOOGLE_AUTH_ENABLED === "true" && env.ACCOUNTS_ENABLED === "true" && env.DB &&
+  return env.GOOGLE_AUTH_ENABLED === "true" && (env.ACCOUNTS_ENABLED === "true" || env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true") && env.DB &&
     /^[a-zA-Z0-9_-]{1,200}\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID ?? "") &&
     typeof env.GOOGLE_CLIENT_SECRET === "string" && env.GOOGLE_CLIENT_SECRET.length >= 16;
 }
@@ -48,10 +48,10 @@ async function start(request, env, now, redirectUri) {
   if (request.headers.get("Origin") !== env.APP_ORIGIN) return response(403, { error: "origin_denied" });
   const role = url.searchParams.get("role");
   const mode = url.searchParams.get("mode");
-  if (mode === "restart" && env.APP_ORIGIN !== stagingOrigin) {
+  if (mode === "restart" && env.GOOGLE_ENROLLMENT_RESTART_ENABLED !== "true") {
     return response(404, { error: "not_found" });
   }
-  const management = env.APP_ORIGIN === stagingOrigin && (mode === "switch" || mode === "restart");
+  const management = mode === "switch" || mode === "restart";
   if (url.search && (url.searchParams.size !== (management ? 2 : 1) || !registrationRoles.has(role) ||
       env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true")) {
     return response(400, { error: "invalid_request" });
@@ -125,7 +125,7 @@ async function authorize(request, env, now, redirectUri) {
   if (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true") return response(404, { error: "not_found" });
   const params = new URL(request.url).searchParams;
   const state = params.get("state");
-  const selectAccount = env.APP_ORIGIN === stagingOrigin && params.get("select") === "1";
+  const selectAccount = params.get("select") === "1";
   if (params.size !== (selectAccount ? 2 : 1) || params.getAll("state").length !== 1 || !validState.test(state ?? "")) {
     return response(400, { error: "invalid_request" });
   }
@@ -155,7 +155,7 @@ async function deleteGoogleProof(database, token) {
 
 async function isRestartTester(env, proof) {
   const allowed = env.GOOGLE_RESTART_TESTER_EMAIL_SHA256;
-  if (env.APP_ORIGIN !== stagingOrigin || !/^[a-f0-9]{64}$/.test(allowed ?? "") || !proof?.verified_email) return false;
+  if (env.GOOGLE_ENROLLMENT_RESTART_ENABLED !== "true" || !/^[a-f0-9]{64}$/.test(allowed ?? "") || !proof?.verified_email) return false;
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(proof.verified_email.toLowerCase()));
   const emailHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
   return emailHash === allowed;
@@ -251,6 +251,7 @@ async function completeGoogleCallback(env, { subject, email, state, nonce, role,
   `).bind(subject).first();
   const enrollmentEnabled = env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true";
   if (identity) {
+    if (env.ACCOUNTS_ENABLED !== "true") return failed("account_unavailable");
     const session = await issueVerifiedSession(env.DB, {
       subscriberId: identity.subscriber_id, now: verifiedAt, expiresAt: verifiedAt + sessionSeconds,
     });
@@ -264,7 +265,7 @@ async function completeGoogleCallback(env, { subject, email, state, nonce, role,
   }
 
   if (!enrollmentEnabled && env.PENDING_REGISTRATION_ENABLED !== "true") return failed("enrollment_disabled");
-  if (!role && enrollmentEnabled && env.APP_ORIGIN === stagingOrigin) {
+  if (!role && enrollmentEnabled) {
     const saved = await env.DB.prepare(`
       SELECT role FROM subscriber_registration_draft WHERE subject = ?1 AND email = ?2
       ORDER BY updated_at DESC, role LIMIT 1

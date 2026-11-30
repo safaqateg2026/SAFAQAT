@@ -351,6 +351,7 @@ test("only the verified staging tester can restart enrollment, while other users
   const action = (mode, Cookie, Origin = origin) => call("/start?mode=" + mode + "&role=merchant", {
     method: "POST", headers: { Cookie, Origin, "CF-Connecting-IP": "192.0.2.5" },
   });
+  env.GOOGLE_ENROLLMENT_RESTART_ENABLED = "true";
   assert.equal((await call("/start?mode=restart&role=merchant", { headers: { Cookie: first } })).status, 405);
   assert.equal((await action("restart", first, "https://untrusted.example")).status, 403);
   assert.equal((await action("restart", first)).status, 403);
@@ -363,7 +364,7 @@ test("only the verified staging tester can restart enrollment, while other users
   assert.equal((await action("restart", other)).status, 403);
   assert.equal((await action("restart", "")).status, 403);
   const production = "https://safaqat-59e.pages.dev";
-  const productionEnv = { ...env, APP_ORIGIN: production };
+  const productionEnv = { ...env, APP_ORIGIN: production, GOOGLE_ENROLLMENT_RESTART_ENABLED: "false" };
   const prod = await handleGoogleAuth(new Request(
     production + "/api/auth/google/start?mode=restart&role=merchant",
     { method: "POST", headers: { Origin: production, Cookie: first } },

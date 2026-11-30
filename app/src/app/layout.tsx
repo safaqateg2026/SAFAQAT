@@ -20,11 +20,8 @@ const startupEntryScript = `(() => {
   const params = new URLSearchParams(location.search);
   const roles = ["merchant", "supplier", "courier", "consumer", "sales_representative", "factory"];
   let resumeRole;
-  if (location.origin === "https://safaqat-testing.pages.dev") {
-    try { resumeRole = localStorage.getItem("safaqat-registration-role"); } catch {}
-  }
-  const registration = location.origin === "https://safaqat-testing.pages.dev" &&
-    (roles.includes(params.get("registration")) || roles.includes(resumeRole) || params.has("google"));
+  try { resumeRole = localStorage.getItem("safaqat-registration-role"); } catch {}
+  const registration = roles.includes(params.get("registration")) || roles.includes(resumeRole) || params.has("google");
   if (location.pathname !== "/" || entry?.type === "back_forward" || internal || registration) {
     document.documentElement.setAttribute("data-safaqat-skip-startup", "");
   }
