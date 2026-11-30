@@ -47,7 +47,7 @@ export async function sendPhoneAuthorizationEmail(env, { email, phone, code, id,
   if (token?.scope !== sendScope || !/^Bearer$/i.test(token.token_type) ||
       typeof token.access_token !== "string" || !/^[A-Za-z0-9._~+/-]+=*$/.test(token.access_token)) return false;
 
-  const subject = base64Utf8("صفقات | SAFAQAT Verification Code");
+  const subject = base64Utf8("صفقات | SAFAQAT code");
   const boundary = "safaqat-" + id;
   const mimePart = (type, content) => [
     "--" + boundary,

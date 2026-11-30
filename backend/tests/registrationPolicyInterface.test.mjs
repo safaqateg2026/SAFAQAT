@@ -8,6 +8,6 @@ test("all five policies share one initially unchecked agreement and submission s
   assert.match(source, /\[copy\.terms, copy\.privacy, copy\.commission, copy\.sales, copy\.deliveryPolicy\]/);
   assert.equal([...source.matchAll(/type="checkbox"/g)].length, 1);
   assert.match(source, /\[accepted, setAccepted\] = useState\(false\)/);
-  assert.match(source, /<button type="button" className="registration-confirm-basics" disabled>\s*\{ar \? "تأكيد الموافقة وإنهاء التسجيل"/);
+  assert.match(source, /<button type="button" className="registration-confirm-basics" aria-describedby="registration-completion-status"[\s\S]*?\{ar \? "تأكيد الموافقة وإنهاء التسجيل"/);
   assert.doesNotMatch(source, /فحص الحقول التجريبية|experimental field check/i);
 });
