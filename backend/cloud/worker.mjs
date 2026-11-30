@@ -52,7 +52,7 @@ export default {
         });
       }
 
-      if (url.pathname.startsWith("/api/auth/google/phone/")) {
+      if (url.pathname.startsWith("/api/auth/google/phone/") || url.pathname === "/api/registration/complete") {
         return await handleGooglePhoneAuthorization(request, env);
       }
 

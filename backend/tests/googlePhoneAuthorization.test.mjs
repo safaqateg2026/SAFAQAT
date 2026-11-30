@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { handleGooglePhoneAuthorization } from "../googlePhoneAuthorization.mjs";
 import { digestSessionToken, issueVerifiedSession, findActiveSession } from "../sessions.mjs";
+import { createApprovedDistricts } from "../registrationCatalogs.mjs";
 import { databaseForTest } from "./sqliteAdapter.mjs";
 
 const origin = "https://safaqat-testing.pages.dev";
@@ -72,7 +73,7 @@ async function setup(t, base = origin) {
   }
   const cookie = await proof();
   const call = (action, body, { Cookie = cookie, Origin = base, ...init } = {}) => handleGooglePhoneAuthorization(
-    new Request(base + "/api/auth/google/phone/" + action, {
+    new Request(base + (action === "complete" ? "/api/registration/complete" : "/api/auth/google/phone/" + action), {
       method: body === undefined ? "GET" : "POST",
       headers: { Cookie, Origin, "Content-Type": "application/json" },
       ...(body !== undefined && { body: JSON.stringify(body) }), ...init,
@@ -276,4 +277,52 @@ test("production enrollment authorizes only on its own origin and uses its own O
   const { challenge } = await result.json();
   assert.equal(challenge.expiresIn, 120);
   assert.equal((await call("confirm", { id: challenge.id, code: sent[0] })).status, 200);
+});
+
+test("Google and email OTP submit a versioned registration once and recover its receipt", async t => {
+  const { env, call, proof, sent, sql } = await setup(t);
+  assert.equal((await call("complete")).status, 503);
+  env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED = "true";
+  const policyVersions = { terms: "v1", privacy: "v1", commission: "v1", sales: "v1", delivery: "v1" };
+  env.GOOGLE_REGISTRATION_POLICY_VERSIONS = JSON.stringify(policyVersions);
+  sql.prepare("UPDATE subscriber_google_flow SET draft_role = 'consumer'").run();
+  assert.equal((await call("complete", undefined, { Cookie: "" })).status, 401);
+  assert.deepEqual(await (await call("complete")).json(), { policyVersions });
+  const input = { accepted: true, revision: 2, policyVersions };
+  assert.equal((await call("complete", input, { Origin: "https://other.example" })).status, 403);
+  assert.equal((await call("complete", input)).status, 422);
+
+  const { challenge } = await (await call("start", { phone })).json();
+  assert.equal(challenge.expiresIn, 120);
+  assert.equal((await call("confirm", { id: challenge.id, code: sent[0] })).status, 200);
+  assert.equal((await call("confirm", { id: challenge.id, code: sent[0] })).status, 422);
+
+  const { scope, revision } = await (await call("draft")).json();
+  const [governorateCode, districts] = createApprovedDistricts().entries().next().value;
+  const [districtCode] = districts;
+  const fields = { fullName: "Example Consumer", consumerBirthDate: "1990-01-01", governorateCode,
+    districtCode, address: "Example street", locationSource: "manual" };
+  const save = (confirm, revision) => call("draft", { scope, revision, fields, step: 4, confirm });
+  assert.equal((await save("basics", revision)).status, 200);
+  assert.equal((await call("complete", { ...input, revision: 1 })).status, 422);
+  assert.equal((await save("location", 1)).status, 200);
+  assert.equal((await call("complete", { ...input, revision: 1 })).status, 409);
+  assert.equal((await call("complete", { ...input, policyVersions: { ...policyVersions, privacy: "obsolete" } })).status, 409);
+  const responses = await Promise.all([call("complete", input), call("complete", input)]);
+  assert.deepEqual(responses.map(response => response.status).sort(), [200, 201]);
+  const [{ submission }, retry] = await Promise.all(responses.map(response => response.json()));
+  assert.equal(submission.state, "pending_review");
+  assert.deepEqual(retry.submission, submission);
+  const row = sql.prepare("SELECT * FROM subscriber_google_registration_submission").get();
+  assert.deepEqual(JSON.parse(row.policy_versions), policyVersions);
+  assert.equal(JSON.parse(row.confirmed_fields).latitude, undefined);
+  assert.equal(sql.prepare("SELECT count(*) AS total FROM subscriber").get().total, 0);
+
+  const device = await proof("d");
+  assert.deepEqual(await (await call("complete", undefined, { Cookie: device })).json(), { submission });
+  assert.equal((await (await call("status", undefined, { Cookie: device })).json()).authorizedPhone, phone);
+  const other = await proof("e", "other-subject");
+  assert.deepEqual(await (await call("complete", undefined, { Cookie: other })).json(), { policyVersions });
+  sql.prepare("UPDATE subscriber_google_flow SET draft_role = 'supplier' WHERE verified_subject = 'other-subject'").run();
+  assert.equal((await call("complete", input, { Cookie: other })).status, 422);
 });

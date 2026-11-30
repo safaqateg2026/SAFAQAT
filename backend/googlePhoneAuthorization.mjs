@@ -1,3 +1,4 @@
+import { googleRegistrationSubmission } from "./googleRegistrationSubmission.mjs";
 import { registrationDraft } from "./registrationDraft.mjs";
 import { reserveAuthAttempt } from "./authRateLimit.mjs";
 import { readGoogleRegistrationCookie } from "./googleRegistration.mjs";
@@ -186,9 +187,13 @@ export async function handleGooglePhoneAuthorization(request, env, {
   if (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true" || env.GOOGLE_AUTH_ENABLED !== "true" || !env.DB) {
     return json(503, { error: "phone_authorization_disabled" });
   }
-  const action = url.pathname.slice(prefix.length);
-  if (!["status", "start", "confirm", "confirm-link", "draft"].includes(action) || url.search) return json(404, { error: "not_found" });
-  const read = action === "status" || (action === "draft" && request.method === "GET");
+  const completion = url.pathname === "/api/registration/complete";
+  if (completion && env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED !== "true") {
+    return json(503, { error: "registration_disabled" });
+  }
+  const action = completion ? "complete" : url.pathname.slice(prefix.length);
+  if ((!completion && !["status", "start", "confirm", "confirm-link", "draft"].includes(action)) || url.search) return json(404, { error: "not_found" });
+  const read = action === "status" || (["draft", "complete"].includes(action) && request.method === "GET");
   if (request.method !== (read ? "GET" : "POST")) return json(405, { error: "method_not_allowed" });
   const requestOrigin = request.headers.get("Origin");
   if ((!read && requestOrigin !== origin) || (requestOrigin && requestOrigin !== origin)) {
@@ -198,6 +203,10 @@ export async function handleGooglePhoneAuthorization(request, env, {
   const now = clock();
   const proof = await proofForRequest(request, env.DB, now);
   if (!proof) return json(401, { error: "google_verification_required" });
+  if (action === "complete") {
+    const result = await googleRegistrationSubmission(env, proof, request.method, read ? null : await readBody(request, 4096), now);
+    return json(result.status, result.body);
+  }
   if (action === "draft") {
     const scope = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify(["draft", proof.digest, proof.registration_role]))));
     const draftScope = Array.from(scope, byte => byte.toString(16).padStart(2, "0")).join("");
