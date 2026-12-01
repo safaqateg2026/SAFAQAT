@@ -30,6 +30,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || event.request.method !== "GET") return;
+  if (url.pathname.startsWith("/owner/") || url.pathname.startsWith("/api/owner/")) return;
   if (url.pathname.startsWith("/api/auth/google/") ||
       url.pathname === "/confirm-phone/" || url.pathname === "/owner-registration-test/" ||
       url.searchParams.has("owner-test") || url.searchParams.has("registration") ||

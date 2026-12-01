@@ -73,7 +73,59 @@ test("owner bootstrap requires verified mailbox link and confirmed TOTP before c
   assert.equal(flow.sql.prepare("SELECT token_digest, consumed_at, mfa_secret_ciphertext FROM administrator_owner_bootstrap").get().token_digest, null);
   assert.equal(flow.sql.prepare("SELECT token_digest, mfa_verified_at FROM administrator_owner_session").get().mfa_verified_at, startNow);
   assert.deepEqual(flow.sql.prepare("PRAGMA foreign_key_check").all(), []);
+  assert.equal(flow.sql.prepare("SELECT rotation_required FROM administrator_owner_mfa_state WHERE administrator_id='000000'").get().rotation_required, 1);
   assert.equal((await flow.call("/api/owner/bootstrap/complete", { token: flow.token, code })).status, 410);
+});
+
+test("owner dashboard requires MFA session and sensitive access stays gated until the new MFA key is confirmed", async t => {
+  const flow = await provision(t);
+  const initialCode = await calculateTotp(flow.setup.secret, Math.floor(startNow / 30));
+  const ownerResponse = await flow.call("/api/owner/bootstrap/complete", { token: flow.token, code: initialCode });
+  const oldCookie = cookie(ownerResponse);
+  assert.equal((await flow.call("/api/owner/dashboard")).status, 401);
+
+  const before = await flow.call("/api/owner/dashboard", undefined, oldCookie);
+  assert.equal(before.status, 200);
+  const beforeBody = await before.json();
+  assert.equal(beforeBody.owner.membershipNumber, "000000");
+  assert.equal(beforeBody.security.mfaRotationRequired, true);
+  assert.deepEqual(beforeBody.system, { api: "reachable", database: "reachable" });
+  assert.deepEqual(beforeBody.sections, { subscribers: false, permissions: false, statistics: false, settings: false });
+  assert.equal("subscribers" in beforeBody, false);
+  assert.equal(beforeBody.services.publicRegistration, false);
+  assert.equal(beforeBody.services.financial, false);
+
+  flow.setNow(startNow + 30);
+  const currentCode = await calculateTotp(flow.setup.secret, Math.floor((startNow + 30) / 30));
+  const started = await flow.call("/api/owner/mfa-rotation/start", { currentMfaCode: currentCode }, oldCookie);
+  assert.equal(started.status, 200);
+  const pending = await started.json();
+  assert.equal(pending.pending, true);
+  assert.notEqual(pending.secret, flow.setup.secret);
+  assert.ok(pending.expiresAt > startNow + 30);
+  const pendingCiphertext = flow.sql.prepare("SELECT pending_secret_ciphertext FROM administrator_owner_mfa_state WHERE administrator_id='000000'").get().pending_secret_ciphertext;
+  assert.equal((await flow.call("/api/owner/mfa-rotation/start", { currentMfaCode: currentCode }, oldCookie)).status, 401);
+  const stateBeforeConfirm = flow.sql.prepare(`SELECT pending_secret_ciphertext, rotation_required
+    FROM administrator_owner_mfa_state WHERE administrator_id='000000'`).get();
+  assert.equal(stateBeforeConfirm.rotation_required, 1);
+  assert.equal(stateBeforeConfirm.pending_secret_ciphertext.includes(pending.secret), false);
+  assert.equal(stateBeforeConfirm.pending_secret_ciphertext, pendingCiphertext);
+
+  const newCode = await calculateTotp(pending.secret, Math.floor((startNow + 30) / 30));
+  const wrongCode = String((Number(newCode) + 1) % 1_000_000).padStart(6, "0");
+  assert.equal((await flow.call("/api/owner/mfa-rotation/confirm", { newMfaCode: wrongCode }, oldCookie)).status, 401);
+  assert.equal(flow.sql.prepare("SELECT rotation_required FROM administrator_owner_mfa_state WHERE administrator_id='000000'").get().rotation_required, 1);
+
+  const confirmed = await flow.call("/api/owner/mfa-rotation/confirm", { newMfaCode: newCode }, oldCookie);
+  assert.equal(confirmed.status, 200);
+  assert.equal((await confirmed.json()).rotated, true);
+  const newCookie = cookie(confirmed);
+  assert.equal((await flow.call("/api/owner/dashboard", undefined, oldCookie)).status, 401);
+  const after = await flow.call("/api/owner/dashboard", undefined, newCookie);
+  assert.equal(after.status, 200);
+  assert.equal((await after.json()).security.mfaRotationRequired, false);
+  assert.equal(flow.sql.prepare("SELECT COUNT(*) AS count FROM administrator_owner_security_audit").get().count, 2);
+  assert.deepEqual(flow.sql.prepare("PRAGMA foreign_key_check").all(), []);
 });
 
 test("owner bootstrap defaults to the SMTP provider instead of its message builder", async t => {
@@ -142,6 +194,8 @@ test("restricted SMTP test requires MFA session and atomically disables after on
   const code = await calculateTotp(flow.setup.secret, Math.floor(startNow / 30));
   const ownerResponse = await flow.call("/api/owner/bootstrap/complete", { token: flow.token, code });
   const ownerCookie = cookie(ownerResponse);
+  flow.sql.prepare(`UPDATE administrator_owner_mfa_state SET rotation_required=0, rotated_at=?
+    WHERE administrator_id='000000'`).run(startNow);
   const sent = [];
   const testRequest = owner => new Request(origin + "/api/operations/gmail-smtp-test", {
     method: "POST", headers: { Origin: origin, "Content-Type": "application/json", ...(owner && { Cookie: owner }) }, body: "{}",
@@ -165,6 +219,8 @@ test("restricted SMTP test stays disabled after an unsuccessful delivery", async
   const code = await calculateTotp(flow.setup.secret, Math.floor(startNow / 30));
   const ownerResponse = await flow.call("/api/owner/bootstrap/complete", { token: flow.token, code });
   const ownerCookie = cookie(ownerResponse);
+  flow.sql.prepare(`UPDATE administrator_owner_mfa_state SET rotation_required=0, rotated_at=?
+    WHERE administrator_id='000000'`).run(startNow);
   const sent = [];
   const request = new Request(origin + "/api/operations/gmail-smtp-test", {
     method: "POST", headers: { Origin: origin, "Content-Type": "application/json", Cookie: ownerCookie }, body: "{}",

@@ -36,4 +36,17 @@ test("0032 adds owner-only provisioning tables without changing subscriber data 
   assert.deepEqual(db.prepare("PRAGMA foreign_key_list(subscriber_email_identity)").all(), before.foreignKeys);
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM administrator_owner").get().count, 0);
+
+  db.prepare(`INSERT INTO administrator_owner
+    (administrator_id, membership_number, email, email_verified_at, mfa_secret_ciphertext, mfa_secret_iv,
+     mfa_secret_salt, mfa_last_step, smtp_test_enabled, smtp_test_expires_at, created_at)
+    VALUES ('000000', '000000', 'safaqat.eg2026@gmail.com', 100, ?, ?, ?, 1, 0, NULL, 100)`)
+    .run("a".repeat(64), "b".repeat(24), "c".repeat(32));
+  db.exec(readFileSync(new URL("0033_owner_mfa_rotation.sql", migrations), "utf8"));
+  const mfaState = db.prepare("SELECT rotation_required, rotated_at FROM administrator_owner_mfa_state WHERE administrator_id='000000'").get();
+  assert.equal(mfaState.rotation_required, 1);
+  assert.equal(mfaState.rotated_at, null);
+  assert.deepEqual(db.prepare("SELECT * FROM subscriber WHERE id='existing-consumer'").get(), before.subscriber);
+  assert.deepEqual(db.prepare("SELECT * FROM subscriber_membership_identity WHERE subscriber_id='existing-consumer'").get(), before.membership);
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
 });
