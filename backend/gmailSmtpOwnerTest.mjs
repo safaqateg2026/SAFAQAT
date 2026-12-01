@@ -27,6 +27,7 @@ export async function handleGmailSmtpOwnerTest(request, env, {
   const token = readOwnerSessionCookie(request.headers.get("Cookie"));
   const actor = await findActiveOwnerSession(env.DB, token, now);
   if (!actor || actor.email.toLowerCase() !== OWNER_EMAIL) return json(401, { error: "owner_mfa_session_required" });
+  if (actor.mfaRotationRequired) return json(403, { error: "owner_mfa_rotation_required" });
 
   // Claim the one-time test before delivery; failures cannot be replayed as more test mail.
   await env.DB.prepare(`UPDATE administrator_owner SET smtp_test_enabled = 0, smtp_test_expires_at = NULL

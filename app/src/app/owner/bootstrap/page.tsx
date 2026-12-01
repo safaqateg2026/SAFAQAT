@@ -52,9 +52,7 @@ export default function OwnerBootstrapPage() {
       const response = await fetch("/api/owner/session", { cache: "no-store", credentials: "same-origin" }).catch(() => null);
       if (!alive) return;
       if (response?.ok) {
-        const data = await response.json().catch(() => ({}));
-        setSmtpAvailable(data.smtpTestAvailable === true);
-        setView("ready");
+        window.location.replace("/owner/");
       } else setView("start");
     }
     void initialize();
@@ -92,11 +90,7 @@ export default function OwnerBootstrapPage() {
     const result = await post("/api/owner/bootstrap/complete", { token: token.current, code: mfaCode }).catch(() => null);
     if (result?.ok) {
       token.current = "";
-      setSetup(null);
-      setMfaCode("");
-      setSmtpAvailable(result.data.smtpTestAvailable === true);
-      setView("ready");
-      setMessage("Owner identity verified and MFA enrolled. · تم التحقق من هوية المالك وتسجيل المصادقة المتعددة.");
+      window.location.replace("/owner/");
     } else {
       setView("enroll");
       setMessage(result?.status === 401
@@ -137,11 +131,7 @@ export default function OwnerBootstrapPage() {
     setView("loading");
     const result = await post("/api/owner/auth/verify", { challengeId, emailCode, mfaCode }).catch(() => null);
     if (result?.ok) {
-      setSmtpAvailable(result.data.smtpTestAvailable === true);
-      setEmailCode("");
-      setMfaCode("");
-      setView("ready");
-      setMessage("Owner signed in with email verification and MFA. · تم تسجيل دخول المالك بالتحقق من البريد والمصادقة المتعددة.");
+      window.location.replace("/owner/");
     } else {
       setView("login-code");
       setMessage("Sign-in failed or the code expired. Request a new code. · تعذر تسجيل الدخول أو انتهت صلاحية الرمز. اطلب رمزًا جديدًا.");

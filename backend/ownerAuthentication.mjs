@@ -96,9 +96,11 @@ export async function findActiveOwnerSession(database, token, now) {
       account.membership_number AS membershipNumber,
       CASE WHEN account.smtp_test_enabled = 1 AND account.smtp_test_expires_at > ?2 THEN 1 ELSE 0 END AS smtpTestAvailable,
       session.expires_at AS expiresAt,
-      session.mfa_verified_at AS mfaVerifiedAt
+      session.mfa_verified_at AS mfaVerifiedAt,
+      CASE WHEN security.rotation_required = 0 THEN 0 ELSE 1 END AS mfaRotationRequired
     FROM administrator_owner_session AS session
     JOIN administrator_owner AS account ON account.administrator_id = session.administrator_id
+    LEFT JOIN administrator_owner_mfa_state AS security ON security.administrator_id = account.administrator_id
     WHERE session.token_digest = ?1 AND session.issued_at <= ?2 AND session.expires_at > ?2
       AND session.revoked_at IS NULL AND session.mfa_verified_at IS NOT NULL
   `).bind(await digest(token), now).first();
@@ -325,6 +327,9 @@ async function completeBootstrap(request, env, body, now) {
   await env.DB.batch([
     ...permissions.map(permission => env.DB.prepare("INSERT INTO administrator_permission(administrator_id, permission) VALUES ('000000', ?1)").bind(permission)),
     env.DB.prepare("INSERT INTO administrator_owner_audit_event(id, administrator_id, action, result, occurred_at) VALUES (?1, '000000', 'bootstrap_completed', 'success', ?2)").bind(crypto.randomUUID(), now),
+    env.DB.prepare(`INSERT INTO administrator_owner_mfa_state(administrator_id, rotation_required)
+      SELECT administrator_id, 1 FROM administrator_owner WHERE administrator_id = '000000' AND 1
+      ON CONFLICT(administrator_id) DO NOTHING`).bind(),
   ]);
   const session = await issueSession(env, now);
   if (!session) return json(500, { error: "owner_session_unavailable" });
@@ -394,6 +399,135 @@ async function verifyLogin(env, body, now) {
     [writeOwnerSessionCookie(session.token, now, session.expiresAt)]);
 }
 
+async function ownerDashboard(env, actor) {
+  const state = await env.DB.prepare(`SELECT rotation_required, rotated_at FROM administrator_owner_mfa_state
+    WHERE administrator_id = '000000'`).bind().first();
+  const registrationEnabled = env.GOOGLE_PUBLIC_REGISTRATION_ENABLED === "true" &&
+    env.DIRECT_EMAIL_REGISTRATION_ENABLED === "true" && env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED === "true" &&
+    env.PENDING_REGISTRATION_ENABLED === "true";
+  return json(200, {
+    owner: { membershipNumber: actor.membershipNumber, sessionVerified: true, mfaVerified: Boolean(actor.mfaVerifiedAt) },
+    system: { api: "reachable", database: "reachable" },
+    security: { mfaRotationRequired: !state || state.rotation_required !== 0,
+      mfaRotationCompletedAt: state?.rotated_at ?? null },
+    services: {
+      publicRegistration: registrationEnabled,
+      delivery: env.DELIVERY_ENABLED === "true",
+      sms: false,
+      whatsapp: false,
+      financial: false,
+    },
+    sections: { subscribers: false, permissions: false, statistics: false, settings: false },
+  });
+}
+
+async function startMfaRotation(request, env, body, now) {
+  if (Object.keys(body).length !== 1 || !/^[0-9]{6}$/.test(body.currentMfaCode ?? "")) {
+    return json(400, { error: "invalid_request" });
+  }
+  const actor = await findActiveOwnerSession(env.DB, readOwnerSessionCookie(request.headers.get("Cookie")), now);
+  if (!actor || actor.email.toLowerCase() !== OWNER_EMAIL) return json(401, { error: "owner_mfa_session_required" });
+  const account = await env.DB.prepare(`SELECT mfa_secret_ciphertext, mfa_secret_iv, mfa_secret_salt, mfa_last_step
+    FROM administrator_owner WHERE administrator_id = '000000'`).bind().first();
+  if (!account) return json(401, { error: "owner_mfa_session_required" });
+  const attemptSubject = await hmac(env.PHONE_EMAIL_CODE_HMAC_SECRET, ["owner-mfa-rotation", OWNER_EMAIL]);
+  if (!await reserveAuthAttempt(env.DB, { action: "challenge_verify", subjectDigest: attemptSubject,
+    now, windowSeconds: 600, limit: 5 })) return json(429, { error: "owner_authentication_rate_limited" });
+  const currentSecret = await decryptTotpSecret(env, account);
+  const currentStep = await matchTotp(currentSecret, body.currentMfaCode, now, account.mfa_last_step);
+  if (currentStep === null) return json(401, { error: "owner_authentication_failed" });
+
+  const secret = base32(crypto.getRandomValues(new Uint8Array(20)));
+  const encrypted = await encryptTotpSecret(env, secret);
+  const claimedStep = await env.DB.prepare(`UPDATE administrator_owner SET mfa_last_step = ?1
+    WHERE administrator_id = '000000' AND mfa_last_step < ?1 RETURNING administrator_id`)
+    .bind(currentStep).first();
+  if (!claimedStep) return json(409, { error: "mfa_rotation_unavailable" });
+  const saved = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO administrator_owner_mfa_state
+      (administrator_id, rotation_required, pending_secret_ciphertext, pending_secret_iv, pending_secret_salt,
+       pending_started_at, pending_expires_at, rotated_at)
+      SELECT '000000', 1, ?1, ?2, ?3, ?4, ?5, NULL WHERE EXISTS (
+        SELECT 1 FROM administrator_owner WHERE administrator_id = '000000' AND mfa_last_step = ?6)
+      ON CONFLICT(administrator_id) DO UPDATE SET rotation_required = 1,
+        pending_secret_ciphertext = excluded.pending_secret_ciphertext,
+        pending_secret_iv = excluded.pending_secret_iv, pending_secret_salt = excluded.pending_secret_salt,
+        pending_started_at = excluded.pending_started_at, pending_expires_at = excluded.pending_expires_at,
+        rotated_at = NULL
+      RETURNING administrator_id`).bind(encrypted.ciphertext, encrypted.iv, encrypted.salt, now, now + 600, currentStep),
+    env.DB.prepare(`INSERT INTO administrator_owner_security_audit(id, administrator_id, action, occurred_at, result)
+      SELECT ?1, '000000', 'mfa_rotation_started', ?2, 'success' WHERE EXISTS (
+        SELECT 1 FROM administrator_owner_mfa_state WHERE administrator_id = '000000' AND pending_started_at = ?2)`)
+      .bind(crypto.randomUUID(), now),
+  ]);
+  if (!saved[0]?.results?.length) return json(409, { error: "mfa_rotation_unavailable" });
+  const label = encodeURIComponent(`${OWNER_EMAIL} (SAFAQAT owner)`);
+  const otpAuthUri = `otpauth://totp/${label}?secret=${secret}&issuer=SAFAQAT&algorithm=SHA1&digits=6&period=30`;
+  return json(200, { pending: true, secret, otpAuthUri, expiresAt: now + 600 });
+}
+
+async function confirmMfaRotation(request, env, body, now) {
+  if (Object.keys(body).length !== 1 || !/^[0-9]{6}$/.test(body.newMfaCode ?? "")) {
+    return json(400, { error: "invalid_request" });
+  }
+  const actor = await findActiveOwnerSession(env.DB, readOwnerSessionCookie(request.headers.get("Cookie")), now);
+  if (!actor || actor.email.toLowerCase() !== OWNER_EMAIL) return json(401, { error: "owner_mfa_session_required" });
+  const pending = await env.DB.prepare(`SELECT pending_secret_ciphertext, pending_secret_iv, pending_secret_salt,
+      pending_started_at, pending_expires_at
+    FROM administrator_owner_mfa_state WHERE administrator_id = '000000' AND rotation_required = 1
+      AND pending_secret_ciphertext IS NOT NULL AND pending_expires_at > ?1`).bind(now).first();
+  if (!pending) return json(410, { error: "mfa_rotation_expired" });
+  const secret = await decryptTotpSecret(env, {
+    mfa_secret_ciphertext: pending.pending_secret_ciphertext,
+    mfa_secret_iv: pending.pending_secret_iv,
+    mfa_secret_salt: pending.pending_secret_salt,
+  });
+  const step = await matchTotp(secret, body.newMfaCode, now, -1);
+  if (step === null) return json(401, { error: "mfa_rotation_code_invalid" });
+
+  const token = randomHex();
+  const tokenDigest = await digest(token);
+  const expiresAt = now + sessionLifetime;
+  const rotated = await env.DB.batch([
+    env.DB.prepare(`UPDATE administrator_owner SET mfa_secret_ciphertext = ?1, mfa_secret_iv = ?2,
+      mfa_secret_salt = ?3, mfa_last_step = max(mfa_last_step, ?4)
+      WHERE administrator_id = '000000' AND EXISTS (
+        SELECT 1 FROM administrator_owner_mfa_state WHERE administrator_id = '000000' AND rotation_required = 1
+          AND pending_started_at = ?5 AND pending_expires_at > ?6)
+      RETURNING administrator_id`).bind(pending.pending_secret_ciphertext, pending.pending_secret_iv,
+      pending.pending_secret_salt, step, pending.pending_started_at, now),
+    env.DB.prepare(`UPDATE administrator_owner_mfa_state SET rotation_required = 0,
+      pending_secret_ciphertext = NULL, pending_secret_iv = NULL, pending_secret_salt = NULL,
+      pending_started_at = NULL, pending_expires_at = NULL, rotated_at = ?1
+      WHERE administrator_id = '000000' AND rotation_required = 1 AND pending_started_at = ?2
+        AND pending_expires_at > ?1 AND EXISTS (
+          SELECT 1 FROM administrator_owner WHERE administrator_id = '000000'
+            AND mfa_secret_ciphertext = ?3 AND mfa_secret_iv = ?4 AND mfa_secret_salt = ?5)
+      RETURNING administrator_id`).bind(now, pending.pending_started_at, pending.pending_secret_ciphertext,
+      pending.pending_secret_iv, pending.pending_secret_salt),
+    env.DB.prepare(`UPDATE administrator_owner_session SET revoked_at = ?1
+      WHERE administrator_id = '000000' AND revoked_at IS NULL AND EXISTS (
+        SELECT 1 FROM administrator_owner_mfa_state WHERE administrator_id = '000000'
+          AND rotation_required = 0 AND rotated_at = ?1)`).bind(now),
+    env.DB.prepare(`INSERT INTO administrator_owner_session
+      (token_digest, administrator_id, issued_at, mfa_verified_at, expires_at)
+      SELECT ?1, administrator_id, ?2, ?2, ?3 FROM administrator_owner
+      WHERE administrator_id = '000000' AND EXISTS (
+        SELECT 1 FROM administrator_owner_mfa_state WHERE administrator_id = '000000'
+          AND rotation_required = 0 AND rotated_at = ?2)
+      RETURNING token_digest`).bind(tokenDigest, now, expiresAt),
+    env.DB.prepare(`INSERT INTO administrator_owner_security_audit(id, administrator_id, action, occurred_at, result)
+      SELECT ?1, '000000', 'mfa_rotation_completed', ?2, 'success' WHERE EXISTS (
+        SELECT 1 FROM administrator_owner_mfa_state WHERE administrator_id = '000000'
+          AND rotation_required = 0 AND rotated_at = ?2)`).bind(crypto.randomUUID(), now),
+  ]);
+  if (!rotated[0]?.results?.length || !rotated[1]?.results?.length || !rotated[3]?.results?.length) {
+    return json(409, { error: "mfa_rotation_unavailable" });
+  }
+  return json(200, { rotated: true, membershipNumber: OWNER_MEMBERSHIP_NUMBER },
+    [writeOwnerSessionCookie(token, now, expiresAt)]);
+}
+
 export async function handleOwnerAuthentication(request, env, {
   clock = () => Math.floor(Date.now() / 1000), bootstrapDelivery = sendGmailSmtpMessage,
   emailDelivery = sendRegistrationEmailVerification,
@@ -401,7 +535,7 @@ export async function handleOwnerAuthentication(request, env, {
   if (!configured(env)) return json(503, { error: "owner_authentication_unavailable" });
   const url = new URL(request.url);
   const sameOriginUrl = url.protocol === "https:" && url.origin === env.APP_ORIGIN;
-  const isSessionRead = request.method === "GET" && url.pathname === "/api/owner/session";
+  const isSessionRead = request.method === "GET" && ["/api/owner/session", "/api/owner/dashboard"].includes(url.pathname);
   if (!sameOriginUrl || url.search || (request.headers.has("Origin") && request.headers.get("Origin") !== env.APP_ORIGIN) ||
       (!isSessionRead && request.headers.get("Origin") !== env.APP_ORIGIN)) return json(403, { error: "origin_denied" });
   const now = clock();
@@ -409,7 +543,12 @@ export async function handleOwnerAuthentication(request, env, {
   if (request.method === "GET" && url.pathname === "/api/owner/session") {
     const actor = await findActiveOwnerSession(env.DB, readOwnerSessionCookie(request.headers.get("Cookie")), now);
     return actor ? json(200, { authenticated: true, email: actor.email, membershipNumber: actor.membershipNumber,
-      smtpTestAvailable: Boolean(actor.smtpTestAvailable), expiresAt: actor.expiresAt }) : json(401, { error: "authentication_required" });
+      mfaRotationRequired: Boolean(actor.mfaRotationRequired), smtpTestAvailable: Boolean(actor.smtpTestAvailable),
+      expiresAt: actor.expiresAt }) : json(401, { error: "authentication_required" });
+  }
+  if (request.method === "GET" && url.pathname === "/api/owner/dashboard") {
+    const actor = await findActiveOwnerSession(env.DB, readOwnerSessionCookie(request.headers.get("Cookie")), now);
+    return actor ? ownerDashboard(env, actor) : json(401, { error: "authentication_required" });
   }
   if (request.method === "POST" && url.pathname === "/api/owner/logout") {
     if (!validOrigin(request, env)) return json(403, { error: "origin_denied" });
@@ -425,6 +564,8 @@ export async function handleOwnerAuthentication(request, env, {
   }
   const body = await readBody(request);
   if (!body) return json(400, { error: "invalid_request" });
+  if (url.pathname === "/api/owner/mfa-rotation/start") return startMfaRotation(request, env, body, now);
+  if (url.pathname === "/api/owner/mfa-rotation/confirm") return confirmMfaRotation(request, env, body, now);
   if (url.pathname === "/api/owner/bootstrap/start") return startBootstrap(env, body, now, bootstrapDelivery);
   if (url.pathname === "/api/owner/bootstrap/prepare") return prepareBootstrap(env, body, now);
   if (url.pathname === "/api/owner/bootstrap/complete") return completeBootstrap(request, env, body, now);
