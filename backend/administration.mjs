@@ -138,3 +138,63 @@ export async function suspendSubscriber(database, actor, { subscriberId, reason,
   if (!access.results.length) throw new Error("administrator access denied");
   return update.results.length === 1;
 }
+
+export async function reactivateSubscriber(database, actor, { subscriberId, reason, now }) {
+  if (typeof subscriberId !== "string" || !subscriberId
+    || typeof reason !== "string" || !reason.trim()
+    || !Number.isSafeInteger(now) || now < 0
+    || !actor?.administratorId || actor.mfaVerified !== true) {
+    throw new TypeError("invalid reactivation request");
+  }
+  const permission = await database.prepare(`SELECT 1 FROM administrator_permission
+    WHERE administrator_id = ?1 AND permission = 'account_suspend'`).bind(actor.administratorId).first();
+  if (!permission) throw new Error("administrator access denied");
+  const eventId = crypto.randomUUID();
+  const accessEventId = crypto.randomUUID();
+  const statements = [
+    database.prepare(`
+      INSERT INTO administrator_access_event (id, administrator_id, subscriber_id, action, occurred_at)
+      SELECT ?1, permission.administrator_id, account.id, 'account_suspend', ?4
+      FROM administrator_permission AS permission
+      JOIN subscriber AS account ON account.id = ?2 AND account.state = 'suspended'
+      WHERE permission.administrator_id = ?3 AND permission.permission = 'account_suspend'
+        AND EXISTS (SELECT 1 FROM subscriber_suspension AS suspension
+          WHERE suspension.subscriber_id = account.id AND suspension.previous_state = 'active'
+            AND NOT EXISTS (SELECT 1 FROM subscriber_reactivation AS restored
+              WHERE restored.suspension_event_id = suspension.access_event_id)
+          ORDER BY suspension.suspended_at DESC LIMIT 1)
+      RETURNING id
+    `).bind(accessEventId, subscriberId, actor.administratorId, now),
+    database.prepare(`
+      INSERT INTO administrator_reactivation_event (id, access_event_id, administrator_id, subscriber_id, occurred_at)
+      SELECT ?1, event.id, event.administrator_id, event.subscriber_id, event.occurred_at
+      FROM administrator_access_event AS event
+      WHERE event.id = ?2 AND event.administrator_id = ?3 AND event.subscriber_id = ?4
+      RETURNING id
+    `).bind(eventId, accessEventId, actor.administratorId, subscriberId),
+    database.prepare(`
+      INSERT INTO subscriber_reactivation (event_id, subscriber_id, suspension_event_id, reason, reactivated_at)
+      SELECT ?1, ?2, suspension.access_event_id, ?3, ?4
+      FROM subscriber_suspension AS suspension
+      JOIN administrator_reactivation_event AS event ON event.id = ?1
+      WHERE suspension.subscriber_id = ?2 AND suspension.previous_state = 'active'
+        AND NOT EXISTS (SELECT 1 FROM subscriber_reactivation AS restored
+          WHERE restored.suspension_event_id = suspension.access_event_id)
+      ORDER BY suspension.suspended_at DESC LIMIT 1
+    `).bind(eventId, subscriberId, reason.trim(), now),
+    database.prepare(`
+      UPDATE subscriber SET state = 'active'
+      WHERE id = ?1 AND state = 'suspended'
+        AND EXISTS (SELECT 1 FROM subscriber_reactivation WHERE event_id = ?2 AND subscriber_id = ?1)
+      RETURNING id
+    `).bind(subscriberId, eventId),
+    database.prepare(`
+      INSERT INTO subscriber_audit_event (id, subscriber_id, actor_type, actor_id, event_type, occurred_at)
+      SELECT ?1, event.subscriber_id, 'administrator', event.administrator_id, 'state_changed', event.occurred_at
+      FROM administrator_reactivation_event AS event WHERE event.id = ?2
+    `).bind(crypto.randomUUID(), eventId),
+  ];
+  const [, event, , updated] = await database.batch(statements);
+  if (!event.results.length) return false;
+  return updated.results.length === 1;
+}

@@ -1,4 +1,4 @@
-import { searchSubscribers } from "./administration.mjs";
+import { reactivateSubscriber, searchSubscribers, suspendSubscriber } from "./administration.mjs";
 import { readSubscriberDossier } from "./subscriberDossier.mjs";
 import { readSubscriberHistory } from "./subscriberHistory.mjs";
 
@@ -50,10 +50,6 @@ export function createAdminApi({
         return json(401, { error: "authentication_required" });
       }
 
-      if (request.method !== "GET") {
-        return json(405, { error: "method_not_allowed" });
-      }
-
       const origin = request.headers.get("Origin");
 
       if (origin && origin !== url.origin) {
@@ -67,6 +63,37 @@ export function createAdminApi({
       }
 
       const params = url.searchParams;
+
+      const actionMatch = url.pathname.match(
+        /^\/api\/admin\/subscribers\/([A-Za-z0-9_-]{1,128})\/(suspend|reactivate)$/
+      );
+      if (actionMatch) {
+        if (request.method !== "POST") return json(405, { error: "method_not_allowed" });
+        if (origin !== url.origin) return json(403, { error: "origin_denied" });
+        if (!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) {
+          return json(415, { error: "json_required" });
+        }
+        const contentLength = request.headers.get("Content-Length");
+        if (contentLength && Number(contentLength) > 4096) return json(413, { error: "request_too_large" });
+        let body;
+        try {
+          const raw = await request.text();
+          if (raw.length > 4096) return json(413, { error: "request_too_large" });
+          body = JSON.parse(raw);
+        } catch { return json(400, { error: "invalid_request" }); }
+        if (!body || typeof body.reason !== "string" || !body.reason.trim() || body.reason.length > 2000) {
+          return json(400, { error: "reason_required" });
+        }
+        const [, subscriberId, action] = actionMatch;
+        const changed = action === "suspend"
+          ? await suspendSubscriber(database, actor, { subscriberId, reason: body.reason, now })
+          : await reactivateSubscriber(database, actor, { subscriberId, reason: body.reason, now });
+        return changed
+          ? json(200, { subscriberId, state: action === "suspend" ? "suspended" : "active" })
+          : json(409, { error: "state_change_unavailable" });
+      }
+
+      if (request.method !== "GET") return json(405, { error: "method_not_allowed" });
 
       if ([...new Set(params.keys())].some(
         key => params.getAll(key).length !== 1

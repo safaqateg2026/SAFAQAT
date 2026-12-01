@@ -38,8 +38,10 @@ export function validCompletionInput(input) {
       !text(input.governorateCode, 100) ||
       !text(input.districtCode, 100) ||
       !text(input.address, 300) ||
-      !Number.isFinite(input.latitude) ||
-      !Number.isFinite(input.longitude)) return false;
+      ((input.latitude == null) !== (input.longitude == null)) ||
+      (input.latitude != null && (!Number.isFinite(input.latitude) ||
+        Math.abs(input.latitude) > 90 || !Number.isFinite(input.longitude) ||
+        Math.abs(input.longitude) > 180))) return false;
 
   if (input.email != null && !text(input.email, 254)) {
     return false;

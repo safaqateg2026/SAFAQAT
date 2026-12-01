@@ -10,6 +10,8 @@ import { googleAuthConfigured, handleGoogleAuth } from "../googleAuthApi.mjs";
 
 import { phoneEmailDeliveryConfigured } from "../providers/phoneAuthorizationEmail.mjs";
 
+import { expireTemporaryOtpRecords } from "../registrationRetention.mjs";
+
 function json(status, body) {
   return Response.json(body, {
     status,
@@ -24,6 +26,11 @@ function json(status, body) {
 }
 
 export default {
+  async scheduled(controller, env) {
+    if (env.TEMPORARY_OTP_RETENTION_ENABLED !== "true") return;
+    await expireTemporaryOtpRecords(env.DB, Math.floor(controller.scheduledTime / 1000));
+  },
+
   async fetch(request, env) {
     try {
       const url = new URL(request.url);

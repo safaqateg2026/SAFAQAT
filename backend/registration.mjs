@@ -71,8 +71,11 @@ export function validateRegistration(input, { today, districts, activities, poli
 
   if (!districts.get(input.governorateCode)?.has(input.districtCode)) issues.push("invalidDistrict");
   requireText(input.address, "addressRequired");
-  if (!Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90
-    || !Number.isFinite(input.longitude) || Math.abs(input.longitude) > 180) {
+  const hasLatitude = input.latitude !== null && input.latitude !== undefined;
+  const hasLongitude = input.longitude !== null && input.longitude !== undefined;
+  if (hasLatitude !== hasLongitude || (hasLatitude &&
+      (!Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90 ||
+       !Number.isFinite(input.longitude) || Math.abs(input.longitude) > 180))) {
     issues.push("invalidLocation");
   }
 
@@ -121,7 +124,8 @@ async function persistRegistration(
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
     `).bind(id, input.role, input.phone, input.email || null, input.fullName.trim(),
       input.birthDate, input.governorateCode, input.districtCode, input.address.trim(),
-      input.latitude, input.longitude, input.language === "en" ? "en" : "ar", now),
+      input.latitude ?? null, input.longitude ?? null,
+      input.language === "en" ? "en" : "ar", now),
   ];
   if (input.role === "supplier" || input.role === "retailer") {
     statements.push(database.prepare(`

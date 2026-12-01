@@ -16,6 +16,7 @@ const candidates = `
     LEFT JOIN consumer_retailer_favorite AS favorite
       ON favorite.retailer_id = retailer.id AND favorite.consumer_id = ?1
     WHERE coverage.governorate_code = ?2 AND retailer.role = 'retailer' AND retailer.state = 'active'
+      AND retailer.latitude IS NOT NULL AND retailer.longitude IS NOT NULL
       AND EXISTS (SELECT 1 FROM subscriber WHERE id = ?1 AND role = 'consumer' AND state = 'active')
       AND (
         coverage.mode = 'governorate'

@@ -310,8 +310,10 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         <ul>{policies.map(policy => <li key={policy}>{policy}</li>)}</ul>
         <p>{copy.policyHint}</p>
         {receipt ? <p role="status">
-          {ar ? "تم إرسال التسجيل وهو قيد المراجعة." : "Registration submitted and pending review."}{" "}
-          <bdi>{receipt.id}</bdi>
+          {receipt.state === "active"
+            ? (ar ? "تم تفعيل عضويتك بنجاح." : "Your membership is active.")
+            : (ar ? "تم إرسال التسجيل وهو قيد المراجعة." : "Registration submitted and pending review.")}{" "}
+          {receipt.membershipNumber && <><span>{ar ? "رقم العضوية:" : "Membership number:"} </span><bdi>{receipt.membershipNumber}</bdi></>}
         </p> : <>
           <p role="note">{!canSubmit
             ? (ar ? "إرسال التسجيل غير متاح حتى اعتماد السياسات ومتطلبات التحقق."

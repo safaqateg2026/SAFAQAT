@@ -8,7 +8,14 @@ const url = "/api/auth/google/phone/draft";
 const names = new Set(["fullName", "businessName", "activityCode", "premisesAddress", "address",
   "governorateCode", "districtCode", "vehicleType", "consumerBirthDate", "latitude", "longitude", "draftPhone", "locationSource", "locationAccuracy", "locationTimestamp", "plateLetters", "plateDigits"]);
 
-export type SubmissionReceipt = { id: string; role: RegistrationRole; acceptedAt: number; state: "pending_review" };
+export type SubmissionReceipt = {
+  id: string;
+  role: RegistrationRole;
+  acceptedAt: number;
+  state: "active" | "pending_review";
+  subscriberId?: string;
+  membershipNumber?: string;
+};
 type Completion = { policyVersions?: Record<string, string>; submission?: SubmissionReceipt };
 
 export type Draft = { completion?: Completion; role: RegistrationRole; fields: Record<string, string>; step: number; revision: number; scope: string; confirmations: string[] };
@@ -214,7 +221,9 @@ export default function RegistrationDraft({ role, language, children }: {
           body: JSON.stringify({ accepted: true, revision: revision.value, policyVersions }),
         });
         const result = await response.json();
-        if (response.ok && result.submission?.state === "pending_review") {
+        const activated = result.submission?.state === "active" &&
+          /^SFQ-[0-9A-F]{16}$/.test(result.submission.membershipNumber ?? "");
+        if (response.ok && (activated || result.submission?.state === "pending_review")) {
           done(result.submission);
         } else {
           done(undefined, result.error);
