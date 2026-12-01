@@ -28,6 +28,7 @@ export function databaseForTest(t) {
           return {
             first: async () => sql.prepare(statement).get(named) ?? null,
             all: async () => ({ results: sql.prepare(statement).all(named) }),
+            run: async () => ({ success: Boolean(sql.prepare(statement).run(named)) }),
             batchRows: () => sql.prepare(statement).all(named),
           };
         },

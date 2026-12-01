@@ -6,7 +6,10 @@ import { handleWhatsAppRoute } from "../providers/whatsappRoute.mjs";
 import { createAccountApi } from "../accountApi.mjs";
 import { createDeliveryApi } from "../deliveryApi.mjs";
 import { handleGooglePhoneAuthorization } from "../googlePhoneAuthorization.mjs";
+import { handleDirectEmailRegistration } from "../directEmailRegistration.mjs";
+import { handleGmailSmtpOwnerTest } from "../gmailSmtpOwnerTest.mjs";
 import { googleAuthConfigured, handleGoogleAuth } from "../googleAuthApi.mjs";
+import { approvedVersions } from "../googleRegistrationSubmission.mjs";
 
 import { phoneEmailDeliveryConfigured } from "../providers/phoneAuthorizationEmail.mjs";
 
@@ -53,10 +56,22 @@ export default {
 
       if (url.pathname === "/api/auth/google/config" && !url.search) {
         if (request.method !== "GET") return json(405, { error: "method_not_allowed" });
+        const directEmailEnabled = env.DIRECT_EMAIL_REGISTRATION_ENABLED === "true" &&
+          env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED === "true" && Boolean(approvedVersions(env)) &&
+          phoneEmailDeliveryConfigured(env) && Boolean(env.DB);
         return json(200, {
-          enrollmentEnabled: Boolean(googleAuthConfigured(env)) &&
-            env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true" && phoneEmailDeliveryConfigured(env),
+          enrollmentEnabled: directEmailEnabled || (Boolean(googleAuthConfigured(env)) &&
+            env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true" && phoneEmailDeliveryConfigured(env)),
+          directEmailEnabled,
         });
+      }
+
+      if (url.pathname.startsWith("/api/auth/email/registration/")) {
+        return await handleDirectEmailRegistration(request, env);
+      }
+
+      if (url.pathname === "/api/operations/gmail-smtp-test") {
+        return await handleGmailSmtpOwnerTest(request, env);
       }
 
       if (url.pathname.startsWith("/api/auth/google/phone/") || url.pathname === "/api/registration/complete") {

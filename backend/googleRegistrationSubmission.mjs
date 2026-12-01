@@ -125,19 +125,20 @@ export async function googleRegistrationSubmission(env, proof, method, input, no
   const statements = [
     db.prepare(`
       INSERT INTO subscriber_google_registration_submission
-        (id, subject, email, phone, role, draft_revision, confirmed_fields, policy_versions, phone_authorized_at, accepted_at, account_role)
-      SELECT ?1, ?2, ?3, phone.phone, ?4, draft.revision, draft.fields, ?8, phone.authorized_at, ?9, ?10
+        (id, subject, email, phone, role, draft_revision, confirmed_fields, policy_versions, phone_authorized_at, accepted_at, account_role, auth_method)
+      SELECT ?1, ?2, ?3, phone.phone, ?4, draft.revision, draft.fields, ?8, phone.authorized_at, ?9, ?10, ?11
       FROM subscriber_registration_draft AS draft
       JOIN subscriber_pending_email_phone AS phone ON phone.subject = draft.subject AND phone.email = draft.email
       JOIN subscriber_google_flow AS flow ON flow.browser_digest = ?7 AND flow.verified_subject = draft.subject
         AND lower(flow.verified_email) = draft.email AND coalesce(flow.draft_role, flow.registration_role) = draft.role
       WHERE draft.subject = ?2 AND draft.email = ?3 AND draft.role = ?10 AND draft.revision = ?5
         AND phone.phone = ?6 AND flow.expires_at > ?9
-        AND NOT EXISTS (SELECT 1 FROM subscriber_google_identity WHERE subject = ?2)
+      AND NOT EXISTS (SELECT 1 FROM subscriber_google_identity WHERE subject = ?2)
+      AND NOT EXISTS (SELECT 1 FROM subscriber_email_identity WHERE subject = ?2)
         AND NOT EXISTS (SELECT 1 FROM subscriber WHERE phone = ?6 OR lower(email) = ?3)
       ON CONFLICT DO NOTHING RETURNING id
     `).bind(submissionId, subject, email, submissionRole, draft.revision, proof.email_authorized_phone,
-      proof.digest, JSON.stringify(versions), now, role),
+      proof.digest, JSON.stringify(versions), now, role, proof.auth_method ?? "google"),
     db.prepare(`
       INSERT INTO subscriber
         (id, role, phone, email, full_name, birth_date,
@@ -207,11 +208,19 @@ export async function googleRegistrationSubmission(env, proof, method, input, no
       ) ON CONFLICT DO NOTHING
     `).bind(subscriberId, policy, version, now, submissionId));
   }
-  statements.push(db.prepare(`
-    INSERT INTO subscriber_google_identity(subject, subscriber_id, linked_at)
-    SELECT subject, ?1, ?2 FROM subscriber_google_registration_submission WHERE id = ?3
-    ON CONFLICT DO NOTHING
-  `).bind(subscriberId, now, submissionId));
+  if (proof.auth_method === "email") {
+    statements.push(db.prepare(`
+      INSERT INTO subscriber_email_identity(subject, subscriber_id, email, verified_at)
+      SELECT subject, ?1, email, phone_authorized_at FROM subscriber_google_registration_submission WHERE id = ?2
+      ON CONFLICT DO NOTHING
+    `).bind(subscriberId, submissionId));
+  } else {
+    statements.push(db.prepare(`
+      INSERT INTO subscriber_google_identity(subject, subscriber_id, linked_at)
+      SELECT subject, ?1, ?2 FROM subscriber_google_registration_submission WHERE id = ?3
+      ON CONFLICT DO NOTHING
+    `).bind(subscriberId, now, submissionId));
+  }
   statements.push(db.prepare(`
     INSERT INTO subscriber_email_authorized_phone(subscriber_id, phone, authorized_at)
     SELECT ?1, phone, phone_authorized_at FROM subscriber_google_registration_submission WHERE id = ?2

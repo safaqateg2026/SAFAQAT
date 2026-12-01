@@ -26,9 +26,9 @@ const vehicleTypes = (language: Language) => {
   ];
 };
 
-export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false, draft, preview = false, embeddedAndroid = false }: {
+export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", draft, preview = false, embeddedAndroid = false, onEmailVerified }: {
   role: RegistrationRole; language: Language; initialVehicleType?: string; googleEnabled?: boolean; verifiedEmail?: string;
-  canRestartEnrollment?: boolean; draft?: Draft; preview?: boolean; embeddedAndroid?: boolean;
+  draft?: Draft; preview?: boolean; embeddedAndroid?: boolean; onEmailVerified?: (email: string) => void;
 }) {
   const copy = registrationMessages[language];
   const ar = language === "ar";
@@ -79,11 +79,12 @@ export default function RegistrationPreview({ role, language, initialVehicleType
     setAuthorization(phone ? { email: verifiedEmail, phone } : null);
   }, [verifiedEmail]);
   const onEmailConfirmed = useCallback((email: string | null) => {
-    setEmailConfirmed(email !== null && email === verifiedEmail);
-    if (email === null || email !== verifiedEmail) setAuthorization(null);
-  }, [verifiedEmail]);
+    setEmailConfirmed(email !== null && (!verifiedEmail || email.trim().toLowerCase() === verifiedEmail.trim().toLowerCase()));
+    if (email === null || (verifiedEmail && email.trim().toLowerCase() !== verifiedEmail.trim().toLowerCase())) setAuthorization(null);
+    if (email) onEmailVerified?.(email.trim().toLowerCase());
+  }, [verifiedEmail, onEmailVerified]);
   const hasBasics = true;
-  const emailReady = googleEnabled && Boolean(verifiedEmail);
+  const emailReady = googleEnabled && (Boolean(verifiedEmail) || emailConfirmed);
   const phoneReady = emailReady && emailConfirmed && authorization?.email === verifiedEmail;
   const addressStep = businessSection || courier ? 5 : 4;
   const finalStep = addressStep + (business ? 2 : 1);
@@ -209,9 +210,9 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const step = (index: number, title: string, content: React.ReactNode) => ({ index, title, content });
   const stages = [
     step(1, emailLabel, <fieldset className="registration-section registration-gmail-section">
-      <legend>{ar ? "توثيق البريد الإلكتروني عبر Google (مطلوب)" : "Google email verification (required)"}</legend>
-      <GmailVerification language={language} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail}
-        canRestartEnrollment={canRestartEnrollment} onConfirmed={onEmailConfirmed} />
+      <legend>{ar ? "التحقق من البريد الإلكتروني (مطلوب)" : "Email verification (required)"}</legend>
+      <GmailVerification language={language} role={role} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail}
+        onConfirmed={onEmailConfirmed} />
       {embeddedAndroid && <p role="note">{ar ? "افتح الصفحة في متصفح هاتفك لمتابعة توثيق Google." : "Open this page in your phone browser to continue Google verification."}</p>}
     </fieldset>),
     step(2, phoneLabel, <fieldset className="registration-section registration-phone-section">

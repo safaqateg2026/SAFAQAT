@@ -1,4 +1,4 @@
-import { googleRegistrationSubmission } from "./googleRegistrationSubmission.mjs";
+import { approvedVersions, googleRegistrationSubmission } from "./googleRegistrationSubmission.mjs";
 import { registrationDraft } from "./registrationDraft.mjs";
 import { reserveAuthAttempt } from "./authRateLimit.mjs";
 import { readGoogleRegistrationCookie } from "./googleRegistration.mjs";
@@ -32,14 +32,16 @@ async function proofForRequest(request, database, now) {
   if (!token) return null;
   const digest = await digestSessionToken(token);
   const proof = await database.prepare(`
-    SELECT flow.verified_subject, flow.verified_email, flow.expires_at,
+    SELECT flow.verified_subject, flow.verified_email, flow.expires_at, flow.auth_method,
       coalesce(pending.phone, flow.email_authorized_phone) AS email_authorized_phone,
-      coalesce(flow.draft_role, flow.registration_role) AS registration_role, identity.subscriber_id, contact.phone AS contact_phone
+      coalesce(flow.draft_role, flow.registration_role) AS registration_role,
+      coalesce(identity.subscriber_id, email_identity.subscriber_id) AS subscriber_id, contact.phone AS contact_phone
     FROM subscriber_google_flow AS flow
     LEFT JOIN subscriber_pending_email_phone AS pending
       ON pending.subject = flow.verified_subject AND pending.email = lower(flow.verified_email)
     LEFT JOIN subscriber_google_identity AS identity ON identity.subject = flow.verified_subject
-    LEFT JOIN subscriber_email_authorized_phone AS contact ON contact.subscriber_id = identity.subscriber_id
+    LEFT JOIN subscriber_email_identity AS email_identity ON email_identity.subject = flow.verified_subject
+    LEFT JOIN subscriber_email_authorized_phone AS contact ON contact.subscriber_id = coalesce(identity.subscriber_id, email_identity.subscriber_id)
     WHERE flow.browser_digest = ?1 AND flow.expires_at > ?2
       AND flow.verified_subject IS NOT NULL AND flow.verified_email IS NOT NULL
   `).bind(digest, now).first();
@@ -94,7 +96,7 @@ async function progress(db, proof, now, deliveryReady) {
   };
 }
 
-async function start(db, env, proof, key, subject, phone, now, fetcher, clock) {
+async function start(db, env, proof, key, subject, phone, now, socketConnector, clock, sendEmail) {
   const existing = await db.prepare(`
     SELECT resend_at FROM subscriber_email_phone_challenge WHERE subject_digest = ?1 AND resend_at > ?2
   `).bind(subject, now).first();
@@ -136,7 +138,7 @@ async function start(db, env, proof, key, subject, phone, now, fetcher, clock) {
   if (!row) return json(429, { error: "resend_cooldown", retryAfter: resendSeconds });
 
   try {
-    if (await sendPhoneAuthorizationEmail(env, { email: proof.verified_email, phone, code, id, linkToken }, fetcher)) {
+    if (await sendEmail(env, { email: proof.verified_email, phone, code, id, linkToken }, { socketConnector })) {
       const sent = await db.prepare(`
         UPDATE subscriber_email_phone_challenge SET sent_at = ?2
         WHERE id = ?1 AND expires_at > ?2 RETURNING id
@@ -160,19 +162,27 @@ async function confirm(db, proof, key, subject, input, now) {
       consumed_at = CASE WHEN (CASE WHEN ?9 THEN link_digest ELSE code_digest END) = ?5 THEN ?4 END
     WHERE subject_digest = ?1 AND id = ?2 AND flow_digest = ?3 AND min(expires_at, resend_at + ?8) > ?4
       AND sent_at IS NOT NULL AND consumed_at IS NULL AND attempts < 5
-      AND EXISTS (SELECT 1 FROM subscriber_google_flow WHERE browser_digest = ?3 AND expires_at > ?4 AND coalesce(draft_role, registration_role) IS ?10)
-      AND ((subscriber_id IS NULL AND NOT EXISTS (
+      AND EXISTS (SELECT 1 FROM subscriber_google_flow WHERE browser_digest = ?3 AND expires_at > ?4
+        AND coalesce(draft_role, registration_role) IS ?10 AND auth_method = ?11)
+      AND ((subscriber_id IS NULL AND (
+        (?11 = 'google' AND NOT EXISTS (
         SELECT 1 FROM subscriber_google_identity WHERE subject = ?7
+        )) OR (?11 = 'email' AND NOT EXISTS (
+          SELECT 1 FROM subscriber_email_identity WHERE subject = ?7
+        ))
       )) OR EXISTS (
         SELECT 1 FROM subscriber_session AS session
         JOIN subscriber ON subscriber.id = session.subscriber_id AND subscriber.state = 'active'
-        JOIN subscriber_google_identity AS identity ON identity.subscriber_id = subscriber.id AND identity.subject = ?7
+        LEFT JOIN subscriber_google_identity AS identity ON identity.subscriber_id = subscriber.id AND identity.subject = ?7
+        LEFT JOIN subscriber_email_identity AS email_identity ON email_identity.subscriber_id = subscriber.id AND email_identity.subject = ?7
         WHERE session.subscriber_id = subscriber_email_phone_challenge.subscriber_id
+          AND (identity.subject IS NOT NULL OR email_identity.subject IS NOT NULL)
           AND session.token_digest = ?6 AND session.revoked_at IS NULL
           AND session.expires_at > ?4 AND session.issued_at <= ?4
       ))
     RETURNING attempts, consumed_at
-  `).bind(subject, challenge.id, proof.digest, now, digest, proof.sessionDigest, proof.verified_subject, expiresAfterResend, link ? 1 : 0, proof.registration_role).first();
+  `).bind(subject, challenge.id, proof.digest, now, digest, proof.sessionDigest, proof.verified_subject,
+    expiresAfterResend, link ? 1 : 0, proof.registration_role, proof.auth_method).first();
   if (updated?.consumed_at != null) return json(200, await progress(db, {
     ...proof, email_authorized_phone: challenge.phone, contact_phone: challenge.phone,
   }, now, true));
@@ -181,12 +191,14 @@ async function confirm(db, proof, key, subject, input, now) {
 }
 
 export async function handleGooglePhoneAuthorization(request, env, {
-  fetcher = fetch, clock = () => Math.floor(Date.now() / 1000),
+  socketConnector, sendEmail = sendPhoneAuthorizationEmail, clock = () => Math.floor(Date.now() / 1000),
 } = {}) {
   const url = new URL(request.url);
   const origin = env.APP_ORIGIN;
   if (url.protocol !== "https:" || url.origin !== origin) return json(403, { error: "origin_denied" });
-  if (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true" || env.GOOGLE_AUTH_ENABLED !== "true" || !env.DB) {
+  const directEmailReady = env.DIRECT_EMAIL_REGISTRATION_ENABLED === "true" &&
+    env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED === "true" && Boolean(approvedVersions(env)) && phoneEmailDeliveryConfigured(env);
+  if ((!directEmailReady && (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true" || env.GOOGLE_AUTH_ENABLED !== "true")) || !env.DB) {
     return json(503, { error: "phone_authorization_disabled" });
   }
   const completion = url.pathname === "/api/registration/complete";
@@ -204,7 +216,10 @@ export async function handleGooglePhoneAuthorization(request, env, {
 
   const now = clock();
   const proof = await proofForRequest(request, env.DB, now);
-  if (!proof) return json(401, { error: "google_verification_required" });
+  if (!proof) return json(401, { error: "email_verification_required" });
+  if (proof.auth_method === "google" && (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true" || env.GOOGLE_AUTH_ENABLED !== "true")) {
+    return json(503, { error: "google_registration_disabled" });
+  }
   if (action === "complete") {
     const result = await googleRegistrationSubmission(env, proof, request.method, read ? null : await readBody(request, 4096), now);
     return json(result.status, result.body, result.sessionCookie);
@@ -231,7 +246,7 @@ export async function handleGooglePhoneAuthorization(request, env, {
     if (Object.keys(input).length !== 1 || typeof input.phone !== "string" || !egyptianMobile.test(input.phone)) {
       return json(400, { error: "invalid_phone" });
     }
-    return start(env.DB, env, proof, key, subject, input.phone, now, fetcher, clock);
+    return start(env.DB, env, proof, key, subject, input.phone, now, socketConnector, clock, sendEmail);
   }
   if (action === "confirm-link") {
     if (Object.keys(input).length !== 1 || typeof input.token !== "string" || !/^[a-f0-9]{64}$/.test(input.token)) {

@@ -162,16 +162,17 @@ test("production enrollment can be configured independently of account activatio
     ...env, DB: database, GOOGLE_AUTH_ENABLED: "true", GOOGLE_PENDING_ENROLLMENT_ENABLED: "true",
     GOOGLE_CLIENT_ID: "production-test.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "synthetic-production-secret",
     GMAIL_CLIENT_ID: "synthetic-mail-id", GMAIL_CLIENT_SECRET: "synthetic-mail-secret",
-    GMAIL_REFRESH_TOKEN: "synthetic-refresh", PHONE_EMAIL_CODE_HMAC_SECRET: "01".repeat(32),
+    GMAIL_REFRESH_TOKEN: "synthetic-refresh", GMAIL_APP_PASSWORD: "synthetic-app-password",
+    PHONE_EMAIL_CODE_HMAC_SECRET: "01".repeat(32),
   };
   const request = (path, settings = configured, options) => onRequest({
     request: new Request(origin + path, options), env: settings,
   });
-  assert.deepEqual(await (await request("/api/auth/google/config", { ...configured, GMAIL_REFRESH_TOKEN: "" })).json(),
-    { enrollmentEnabled: false });
+  assert.deepEqual(await (await request("/api/auth/google/config", { ...configured, GMAIL_APP_PASSWORD: "" })).json(),
+    { enrollmentEnabled: false, directEmailEnabled: false });
   const capability = await request("/api/auth/google/config");
   assert.match(capability.headers.get("Cache-Control"), /no-store/);
-  assert.deepEqual(await capability.json(), { enrollmentEnabled: true });
+  assert.deepEqual(await capability.json(), { enrollmentEnabled: true, directEmailEnabled: false });
   assert.equal((await request("/api/auth/google/status")).status, 401);
   assert.equal((await request("/api/auth/google/phone/status")).status, 401);
   assert.equal((await request("/api/account/profile")).status, 503);
