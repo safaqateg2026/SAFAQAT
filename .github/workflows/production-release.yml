@@ -61,6 +61,9 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
           SAFAQAT_PAGES_EXPORT: "1"
         run: npm run build -- --webpack
+      - name: Place production bindings at Wrangler's standard config path
+        working-directory: app
+        run: cp wrangler.production.toml wrangler.toml
       - name: Deploy to the official production Pages branch
         working-directory: app
         env:
@@ -69,7 +72,6 @@ jobs:
           npx --yes wrangler@4.168.0 pages deploy ./out
           --project-name safaqat
           --branch production
-          --config ./wrangler.production.toml
           --commit-hash "$GITHUB_SHA"
       - name: Verify canonical production response
         run: |
