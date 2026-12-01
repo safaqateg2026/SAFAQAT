@@ -227,12 +227,6 @@ export function GmailVerification({ language, role, googleEnabled = false, verif
   const [serverVerifiedEmail, setServerVerifiedEmail] = useState("");
   const effectiveVerifiedEmail = serverVerifiedEmail || verifiedEmail;
   useEffect(() => {
-    setEmail(verifiedEmail);
-    setConfirmed(false);
-    setError("");
-    onConfirmed?.(null);
-  }, [verifiedEmail, onConfirmed]);
-  useEffect(() => {
     if (!googleEnabled || verifiedEmail) return;
     const controller = new AbortController();
     void fetch("/api/auth/email/registration/status", { cache: "no-store", signal: controller.signal })

@@ -173,10 +173,10 @@ export default function SafaqatLanding() {
   const verifiedEmail = typeof googleStatus === "object" ? googleStatus.email : undefined;
   const canRestartEnrollment = googleEnabled && typeof googleStatus === "object" &&
     googleStatus.canRestartEnrollment === true;
-  const announceEmailVerified = useCallback((email: string) => {
+  const announceEmailVerified = (email: string) => {
     if (!dialog?.registration) return;
     setGoogleStatus({ state: "pending_enrollment", email, role: dialog.registration, expiresIn: 1800 });
-  }, [dialog?.registration]);
+  };
   const direction = language === "ar" ? "rtl" : "ltr";
   const requestInstall = usePwaInstall(language);
 
