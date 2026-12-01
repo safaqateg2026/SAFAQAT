@@ -101,6 +101,19 @@ jobs:
               raise SystemExit("Official Cloudflare Pages project could not be verified")
           print("Official production project and source gate configuration verified.")
           PY
+      - name: Verify owner and SMTP secret bindings by name only
+        working-directory: app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          secret_list=$(npx --yes wrangler@4.168.0 pages secret list --project-name safaqat)
+          for binding in AUTH_HMAC_SECRET GMAIL_APP_PASSWORD PHONE_EMAIL_CODE_HMAC_SECRET; do
+            if ! grep -Fq -- "${binding}: Value Encrypted" <<< "$secret_list"; then
+              echo "Required encrypted binding is missing: ${binding}" >&2
+              exit 1
+            fi
+          done
+          echo "Required owner and SMTP secrets are present as encrypted bindings."
       - name: Place production resource bindings at Wrangler's standard config path
         working-directory: app
         run: |
