@@ -21,3 +21,6 @@
 /confirm-phone/
   Cache-Control: no-store
   Referrer-Policy: no-referrer
+/owner/bootstrap/
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer

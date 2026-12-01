@@ -8,6 +8,7 @@ import { createDeliveryApi } from "../deliveryApi.mjs";
 import { handleGooglePhoneAuthorization } from "../googlePhoneAuthorization.mjs";
 import { handleDirectEmailRegistration } from "../directEmailRegistration.mjs";
 import { handleGmailSmtpOwnerTest } from "../gmailSmtpOwnerTest.mjs";
+import { handleOwnerAuthentication } from "../ownerAuthentication.mjs";
 import { googleAuthConfigured, handleGoogleAuth } from "../googleAuthApi.mjs";
 import { approvedVersions } from "../googleRegistrationSubmission.mjs";
 
@@ -68,6 +69,10 @@ export default {
 
       if (url.pathname.startsWith("/api/auth/email/registration/")) {
         return await handleDirectEmailRegistration(request, env);
+      }
+
+      if (url.pathname.startsWith("/api/owner/")) {
+        return await handleOwnerAuthentication(request, env);
       }
 
       if (url.pathname === "/api/operations/gmail-smtp-test") {
