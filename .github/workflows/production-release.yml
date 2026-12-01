@@ -34,6 +34,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
+      - name: Verify recovered landing artwork and approved layout
+        run: node scripts/check-landing-artwork.mjs
       - name: Install locked dependencies
         run: npm ci --prefix app
       - name: TypeScript
