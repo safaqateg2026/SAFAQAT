@@ -1,0 +1,54 @@
+name: Production candidate validation
+
+on:
+  push:
+    branches:
+      - feature/policy-publication-links
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safaqat-production-candidate
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Sequential validation and static export
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --prefix app
+      - name: TypeScript
+        working-directory: app
+        env:
+          NODE_OPTIONS: --max-old-space-size=512
+        run: ./node_modules/.bin/tsc --noEmit --pretty false
+      - name: ESLint
+        working-directory: app
+        env:
+          NODE_OPTIONS: --max-old-space-size=512
+        run: npm run lint -- --no-cache
+      - name: Affected backend tests, sequentially
+        env:
+          NODE_OPTIONS: --max-old-space-size=256
+        run: |
+          node backend/tests/gmailSmtp.test.mjs
+          node backend/tests/directEmailRegistration.test.mjs
+          node backend/tests/googlePhoneAuthorization.test.mjs
+          node backend/tests/pagesBridge.test.mjs
+      - name: Cloudflare Pages static export
+        working-directory: app
+        env:
+          NODE_OPTIONS: --max-old-space-size=768
+          NEXT_TELEMETRY_DISABLED: "1"
+          SAFAQAT_PAGES_EXPORT: "1"
+        run: npm run build -- --webpack
