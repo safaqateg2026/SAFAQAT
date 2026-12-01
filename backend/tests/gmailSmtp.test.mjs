@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { sendGmailSmtpMessage } from "../providers/gmailSmtp.mjs";
 
-function smtpSocket({ rejectData = false } = {}) {
+function smtpSocket({ rejectData = false, closeOnQuit = false } = {}) {
   let controller;
   let stage = 0;
   let captured = "";
@@ -21,7 +21,11 @@ function smtpSocket({ rejectData = false } = {}) {
     else if (stage === 7) {
       captured += input;
       if (captured.endsWith("\r\n.\r\n")) { stage++; reply(rejectData ? "550 rejected\r\n" : "250 queued\r\n"); }
-    } else if (stage === 8 && input === "QUIT\r\n") { stage++; reply("221 bye\r\n"); }
+    } else if (stage === 8 && input === "QUIT\r\n") {
+      stage++;
+      if (closeOnQuit) controller.close();
+      else reply("221 bye\r\n");
+    }
   } });
   return { socket: { readable, writable, close() {} }, getMessage: () => captured };
 }
@@ -53,4 +57,34 @@ test("Gmail SMTP rejects invalid message inputs and a refused DATA response", as
     email: "owner@example.test", subject: "SAFAQAT", text: "x", html: "x", messageId,
   }, { socketConnector: async () => fixture.socket });
   assert.equal(rejected, false);
+});
+
+test("Gmail SMTP logs only a sanitized stage and reason on transport failure", async () => {
+  const originalError = console.error;
+  const entries = [];
+  console.error = (...args) => entries.push(args);
+  try {
+    const result = await sendGmailSmtpMessage(env, {
+      email: "owner@example.test", subject: "SAFAQAT", text: "setup", html: "setup", messageId,
+    }, { socketConnector: async () => { throw new Error("credential=must-not-be-logged"); } });
+    assert.equal(result, false);
+  } finally { console.error = originalError; }
+  assert.deepEqual(entries, [["safaqat_gmail_smtp_failure", { stage: "connect", reason: "smtp_transport_error" }]]);
+  assert.equal(JSON.stringify(entries).includes("credential="), false);
+});
+
+test("Gmail SMTP treats accepted DATA as delivered even if QUIT reply is lost", async () => {
+  const fixture = smtpSocket({ closeOnQuit: true });
+  const originalError = console.error;
+  const entries = [];
+  console.error = (...args) => entries.push(args);
+  try {
+    const delivered = await sendGmailSmtpMessage(env, {
+      email: "owner@example.test", subject: "SAFAQAT", text: "setup", html: "setup", messageId,
+    }, { socketConnector: async () => fixture.socket });
+    assert.equal(delivered, true);
+  } finally { console.error = originalError; }
+  assert.deepEqual(entries, [["safaqat_gmail_smtp_failure", {
+    stage: "quit_reply", reason: "smtp_quit_cleanup_failed_after_acceptance",
+  }]]);
 });

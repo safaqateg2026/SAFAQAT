@@ -1,5 +1,12 @@
 const sender = "safaqat.eg2026@gmail.com";
 const encoder = new TextEncoder();
+const safeSmtpReasons = new Set(["smtp_timeout", "smtp_closed", "smtp_reply_too_large", "smtp_invalid_reply", "smtp_unexpected_reply"]);
+
+function logSmtpFailure(stage, error, reasonOverride) {
+  const entry = { stage, reason: reasonOverride ?? (safeSmtpReasons.has(error?.message) ? error.message : "smtp_transport_error") };
+  if (Number.isInteger(error?.smtpCode) && error.smtpCode >= 400 && error.smtpCode <= 599) entry.smtpCode = error.smtpCode;
+  console.error("safaqat_gmail_smtp_failure", entry);
+}
 
 function base64(value) {
   const bytes = typeof value === "string" ? encoder.encode(value) : value;
@@ -53,7 +60,11 @@ function createProtocol(socket) {
         if (line[3] === " ") break;
       }
       const code = Number(response.slice(0, 3));
-      if (!expected.includes(code)) throw new Error("smtp_unexpected_reply");
+      if (!expected.includes(code)) {
+        const error = new Error("smtp_unexpected_reply");
+        error.smtpCode = code;
+        throw error;
+      }
       return { code, response };
     },
     async close() {
@@ -71,8 +82,15 @@ export function gmailSmtpConfigured(env) {
 
 export async function sendGmailSmtpMessage(env, { email, subject, text, html, messageId }, { socketConnector = connectSocket } = {}) {
   let origin;
-  try { origin = new URL(env.APP_ORIGIN); } catch { return false; }
-  if (origin.protocol !== "https:" || origin.origin !== env.APP_ORIGIN || !gmailSmtpConfigured(env) ||
+  try { origin = new URL(env.APP_ORIGIN); } catch {
+    logSmtpFailure("preflight", null, "smtp_configuration_invalid");
+    return false;
+  }
+  if (origin.protocol !== "https:" || origin.origin !== env.APP_ORIGIN || !gmailSmtpConfigured(env)) {
+    logSmtpFailure("preflight", null, "smtp_configuration_invalid");
+    return false;
+  }
+  if (
       typeof email !== "string" || email.length > 254 ||
       !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email) ||
       typeof subject !== "string" || /[\r\n]/.test(subject) ||
@@ -80,23 +98,39 @@ export async function sendGmailSmtpMessage(env, { email, subject, text, html, me
 
   let socket;
   let protocol;
+  let stage = "connect";
   try {
     socket = await socketConnector();
     protocol = createProtocol(socket);
+    stage = "greeting";
     await protocol.reply([220]);
+    stage = "ehlo_send";
     await protocol.send("EHLO safaqat-59e.pages.dev");
+    stage = "ehlo_reply";
     await protocol.reply([250]);
+    stage = "auth_login_send";
     await protocol.send("AUTH LOGIN");
+    stage = "auth_login_reply";
     await protocol.reply([334]);
+    stage = "auth_username_send";
     await protocol.send(base64(sender));
+    stage = "auth_username_reply";
     await protocol.reply([334]);
+    stage = "auth_password_send";
     await protocol.send(base64(env.GMAIL_APP_PASSWORD.replace(/\s/g, "")));
+    stage = "auth_password_reply";
     await protocol.reply([235]);
+    stage = "mail_from_send";
     await protocol.send(`MAIL FROM:<${sender}>`);
+    stage = "mail_from_reply";
     await protocol.reply([250]);
+    stage = "recipient_send";
     await protocol.send(`RCPT TO:<${email}>`);
+    stage = "recipient_reply";
     await protocol.reply([250, 251]);
+    stage = "data_start_send";
     await protocol.send("DATA");
+    stage = "data_start_reply";
     await protocol.reply([354]);
     const boundary = `safaqat-${messageId}`;
     const body = [
@@ -108,12 +142,23 @@ export async function sendGmailSmtpMessage(env, { email, subject, text, html, me
       encodeMessage(text), `--${boundary}`, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "",
       encodeMessage(html), `--${boundary}--`, "",
     ].join("\r\n").replace(/(^|\r\n)\./g, "$1..");
+    stage = "data_transmit";
     await protocol.send(body + "\r\n.");
+    stage = "data_acceptance";
     await protocol.reply([250]);
-    await protocol.send("QUIT");
-    await protocol.reply([221]);
+    // Gmail has accepted responsibility for delivery after the DATA 250. QUIT is cleanup;
+    // a lost 221 must not invalidate an already-delivered one-time setup message.
+    try {
+      stage = "quit_send";
+      await protocol.send("QUIT");
+      stage = "quit_reply";
+      await protocol.reply([221]);
+    } catch (error) {
+      logSmtpFailure(stage, error, "smtp_quit_cleanup_failed_after_acceptance");
+    }
     return true;
-  } catch {
+  } catch (error) {
+    logSmtpFailure(stage, error);
     return false;
   } finally {
     if (protocol) await protocol.close();
