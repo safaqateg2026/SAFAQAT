@@ -76,6 +76,28 @@ test("owner bootstrap requires verified mailbox link and confirmed TOTP before c
   assert.equal((await flow.call("/api/owner/bootstrap/complete", { token: flow.token, code })).status, 410);
 });
 
+test("owner bootstrap defaults to the SMTP provider instead of its message builder", async t => {
+  const { database, sql } = databaseForTest(t);
+  const env = { ...baseEnv, DB: database, GMAIL_APP_PASSWORD: "short" };
+  const entries = [];
+  const originalError = console.error;
+  console.error = (...args) => entries.push(args);
+  let response;
+  try {
+    response = await handleOwnerAuthentication(
+      request("/api/owner/bootstrap/start", { email: OWNER_EMAIL, membershipNumber: "000000" }),
+      env,
+      { clock: () => startNow },
+    );
+  } finally { console.error = originalError; }
+  assert.equal(response.status, 502);
+  assert.deepEqual(entries, [["safaqat_gmail_smtp_failure", {
+    stage: "preflight", reason: "smtp_configuration_invalid",
+  }]]);
+  assert.equal(sql.prepare("SELECT token_digest, consumed_at FROM administrator_owner_bootstrap WHERE id='000000'").get().token_digest, null);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM administrator_owner").get().count, 0);
+});
+
 test("owner bootstrap link expires after ten minutes and wrong membership number sends no email", async t => {
   const { database, sql } = databaseForTest(t);
   const sent = [];

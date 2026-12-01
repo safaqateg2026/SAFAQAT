@@ -367,7 +367,7 @@ async function verifyLogin(env, body, now) {
 }
 
 export async function handleOwnerAuthentication(request, env, {
-  clock = () => Math.floor(Date.now() / 1000), bootstrapDelivery = sendBootstrapMessage,
+  clock = () => Math.floor(Date.now() / 1000), bootstrapDelivery = sendGmailSmtpMessage,
   emailDelivery = sendRegistrationEmailVerification,
 } = {}) {
   if (!configured(env)) return json(503, { error: "owner_authentication_unavailable" });
