@@ -142,7 +142,8 @@ test("administrative search requires MFA and permission and audits successful ac
   await assert.rejects(searchSubscribers(database, { ...actor, administratorId: "ungranted" }, {}, { now: 105 }), /denied/);
   const result = await searchSubscribers(database, actor, { role: "retailer", text: "shop" }, { now: 105 });
   assert.equal(result.subscribers.length, 1);
-  assert.equal(result.subscribers[0].role, "retailer");
+  assert.equal(result.subscribers[0].role, "merchant");
+  assert.equal(result.subscribers[0].databaseRole, "retailer");
   assert.equal(result.subscribers[0].phone, undefined);
   assert.equal(sql.prepare("SELECT count(*) AS n FROM administrator_access_event").get().n, 1);
 });
@@ -363,7 +364,8 @@ test("unified dossier enforces MFA, permissions and account isolation", async t 
 
   const merchantFile = await read(merchant.subscriberId);
   assert.equal(merchantFile.account.subscriberId, merchant.subscriberId);
-  assert.equal(merchantFile.account.role, "retailer");
+  assert.equal(merchantFile.account.role, "merchant");
+  assert.equal(merchantFile.account.databaseRole, "retailer");
   assert.ok(merchantFile.business);
   assert.equal(merchantFile.vehicle, undefined);
   assert.equal(merchantFile.contacts.phoneVerified, false);

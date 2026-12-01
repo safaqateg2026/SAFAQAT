@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { googleRegistrationSubmission } from "../googleRegistrationSubmission.mjs";
+import { createApprovedDistricts } from "../registrationCatalogs.mjs";
+import { registrationDraft } from "../registrationDraft.mjs";
+import activities from "../../shared/businessActivities.json" with { type: "json" };
+import { databaseForTest } from "./sqliteAdapter.mjs";
+
+const now = 1_900_000_000;
+const policyVersions = { terms: "approved-1", privacy: "approved-1", commission: "approved-1", sales: "approved-1", delivery: "approved-1" };
+const [governorateCode, areas] = createApprovedDistricts().entries().next().value;
+const districtCode = areas.values().next().value;
+
+function accountFor(role, suffix) {
+  const phone = `+201${String(200_000_000 + suffix).padStart(9, "0")}`;
+  const business = role === "merchant" || role === "supplier" || role === "factory";
+  return {
+    subject: `verified-subject-${role}`,
+    email: `${role}@example.test`,
+    phone,
+    role,
+    digest: String(suffix).padStart(64, "0"),
+    fields: {
+      fullName: `Test ${role}`,
+      ...(role !== "sales_representative" && role !== "factory" ? { consumerBirthDate: "1980-04-10" } : {}),
+      ...(business ? { businessName: `${role} business`, premisesAddress: "Manual premises address" } : {}),
+      ...(role === "merchant" ? { activityCode: activities.retailer[0].id } : {}),
+      ...(role === "supplier" ? { activityCode: activities.supplier[0].id } : {}),
+      ...(role === "courier" ? { vehicleType: "bicycle" } : {}),
+      governorateCode,
+      districtCode,
+      address: `Manual address ${role}`,
+      locationSource: "manual",
+      _confirmations: {
+        basics: phone,
+        ...(role === "merchant" || role === "supplier" || role === "factory" ? { business: phone } : {}),
+        ...(role === "courier" ? { vehicle: phone } : {}),
+        location: phone,
+      },
+    },
+  };
+}
+
+test("all six simplified roles activate once after Google, email OTP, and required sections", async t => {
+  const { database, sql } = databaseForTest(t);
+  const env = {
+    DB: database,
+    GOOGLE_REGISTRATION_SUBMISSION_ENABLED: "true",
+    GOOGLE_REGISTRATION_POLICY_VERSIONS: JSON.stringify(policyVersions),
+  };
+
+  for (const [index, role] of ["consumer", "merchant", "supplier", "courier", "sales_representative", "factory"].entries()) {
+    const account = accountFor(role, index + 1);
+    const legacyFlowRole = role === "merchant" ? "merchant" : "consumer";
+    sql.prepare(`INSERT INTO subscriber_google_flow
+      (browser_digest,state_digest,nonce,verified_subject,verified_email,expires_at,registration_role,draft_role)
+      VALUES(?,?,'nonce',?,?,? ,?,?)`).run(account.digest, account.digest, account.subject,
+        account.email, now + 1_800, legacyFlowRole, role);
+    sql.prepare(`INSERT INTO subscriber_pending_email_phone(subject,email,phone,authorized_at)
+      VALUES(?,?,?,?)`).run(account.subject, account.email, account.phone, now - 5);
+    sql.prepare(`INSERT INTO subscriber_registration_draft(subject,email,role,fields,step,revision,updated_at)
+      VALUES(?,?,?,?,7,1,?)`).run(account.subject, account.email, role, JSON.stringify(account.fields), now - 5);
+
+    const proof = {
+      verified_subject: account.subject,
+      verified_email: account.email,
+      registration_role: role,
+      email_authorized_phone: account.phone,
+      digest: account.digest,
+    };
+    const input = { accepted: true, revision: 1, policyVersions };
+    const result = await googleRegistrationSubmission(env, proof, "POST", input, now);
+    assert.equal(result.status, 201, `${role}: ${JSON.stringify(result.body)}`);
+    assert.equal(result.body.submission.role, role);
+    assert.equal(result.body.submission.state, "active");
+    assert.match(result.body.submission.membershipNumber, /^SFQ-[0-9A-F]{16}$/);
+
+    const subscriber = sql.prepare(`SELECT id,role,state,birth_date,latitude,longitude,phone_verified_at,email_verified_at
+      FROM subscriber WHERE email=?`).get(account.email);
+    const expectedBaseRole = role === "merchant" ? "retailer" :
+      role === "supplier" ? "supplier" : role === "courier" ? "courier" : "consumer";
+    assert.equal(subscriber.role, expectedBaseRole);
+    assert.equal(subscriber.state, "active");
+    assert.equal(subscriber.latitude, null);
+    assert.equal(subscriber.longitude, null);
+    assert.equal(subscriber.phone_verified_at, now - 5);
+    assert.equal(subscriber.email_verified_at, now - 5);
+    assert.equal(sql.prepare("SELECT role FROM subscriber_registered_role WHERE subscriber_id=?").get(subscriber.id).role, role);
+    assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber_membership_identity WHERE subscriber_id=?").get(subscriber.id).n, 1);
+    assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber_policy_acceptance WHERE subscriber_id=?").get(subscriber.id).n, 5);
+    assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber_archive_document WHERE subscriber_id=?").get(subscriber.id).n, 0);
+    assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber_audit_event WHERE subscriber_id=? AND event_type='registered'").get(subscriber.id).n, 1);
+    if (role === "factory") assert.equal(sql.prepare("SELECT business_name FROM subscriber_factory_profile WHERE subscriber_id=?").get(subscriber.id).business_name, "factory business");
+    if (role === "merchant" || role === "supplier") assert.ok(sql.prepare("SELECT 1 FROM subscriber_business WHERE subscriber_id=?").get(subscriber.id));
+    if (role === "courier") assert.equal(sql.prepare("SELECT vehicle_type FROM subscriber_delivery WHERE subscriber_id=?").get(subscriber.id).vehicle_type, "bicycle");
+
+    const recovered = await googleRegistrationSubmission(env, proof, "GET", null, now + 10);
+    assert.equal(recovered.body.submission.role, role);
+    assert.equal(recovered.body.submission.membershipNumber, result.body.submission.membershipNumber);
+    const duplicate = await googleRegistrationSubmission(env, proof, "POST", input, now + 10);
+    assert.equal(duplicate.status, 200);
+    assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber WHERE email=?").get(account.email).n, 1);
+    const restoredDraft = await registrationDraft(database,
+      { ...proof, subscriber_id: subscriber.id, draftScope: "authenticated-device" }, "GET", null, now + 10);
+    assert.equal(restoredDraft.role, role);
+    assert.ok(restoredDraft.confirmations.includes("basics"));
+    assert.ok(restoredDraft.confirmations.includes("location"));
+    assert.equal(restoredDraft.fields.fullName, account.fields.fullName);
+    assert.equal((await registrationDraft(database,
+      { ...proof, subscriber_id: subscriber.id, draftScope: "authenticated-device" }, "POST", {}, now + 10)).error,
+    "registration_complete");
+  }
+  assert.deepEqual(sql.prepare("PRAGMA foreign_key_check").all(), []);
+});
+
+test("simplified completion still requires every confirmed section, email phone authorization, and approved policies", async t => {
+  const { database, sql } = databaseForTest(t);
+  const env = { DB: database, GOOGLE_REGISTRATION_SUBMISSION_ENABLED: "true",
+    GOOGLE_REGISTRATION_POLICY_VERSIONS: JSON.stringify(policyVersions) };
+  const account = accountFor("supplier", 40);
+  sql.prepare(`INSERT INTO subscriber_google_flow
+    (browser_digest,state_digest,nonce,verified_subject,verified_email,expires_at,registration_role,draft_role)
+    VALUES(?,?,'nonce',?,?,?,'consumer','supplier')`).run(account.digest, account.digest,
+      account.subject, account.email, now + 1_800);
+  sql.prepare(`INSERT INTO subscriber_pending_email_phone VALUES(?,?,?,?)`)
+    .run(account.subject, account.email, account.phone, now - 5);
+  sql.prepare(`INSERT INTO subscriber_registration_draft VALUES(?,?,?,?,7,1,?)`)
+    .run(account.subject, account.email, "supplier", JSON.stringify({ ...account.fields, _confirmations: { basics: account.phone, location: account.phone } }), now - 5);
+  const proof = { verified_subject: account.subject, verified_email: account.email,
+    registration_role: "supplier", email_authorized_phone: account.phone, digest: account.digest };
+  const incomplete = await googleRegistrationSubmission(env, proof, "POST",
+    { accepted: true, revision: 1, policyVersions }, now);
+  assert.equal(incomplete.status, 422);
+  assert.deepEqual(incomplete.body.missing, ["business"]);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber").get().n, 0);
+  const noPhone = await googleRegistrationSubmission(env, { ...proof, email_authorized_phone: null }, "POST",
+    { accepted: true, revision: 1, policyVersions }, now);
+  assert.equal(noPhone.status, 422);
+  const changedPolicy = await googleRegistrationSubmission(env, proof, "POST",
+    { accepted: true, revision: 1, policyVersions: { ...policyVersions, terms: "unapproved" } }, now);
+  assert.equal(changedPolicy.status, 409);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber").get().n, 0);
+});

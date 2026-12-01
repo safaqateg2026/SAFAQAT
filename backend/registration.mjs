@@ -126,6 +126,10 @@ async function persistRegistration(
       input.birthDate, input.governorateCode, input.districtCode, input.address.trim(),
       input.latitude ?? null, input.longitude ?? null,
       input.language === "en" ? "en" : "ar", now),
+    database.prepare(`
+      INSERT INTO subscriber_registered_role(subscriber_id, role, registered_at)
+      VALUES (?1, ?2, ?3)
+    `).bind(id, input.role === "retailer" ? "merchant" : input.role, now),
   ];
   if (input.role === "supplier" || input.role === "retailer") {
     statements.push(database.prepare(`

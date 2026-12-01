@@ -55,9 +55,12 @@ export async function issueVerifiedSession(database, options) {
 export async function findActiveSession(database, token, now) {
   if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token) || !Number.isSafeInteger(now)) return null;
   return database.prepare(`
-    SELECT account.id AS subscriberId, account.role, session.expires_at AS expiresAt
+    SELECT account.id AS subscriberId, account.role,
+      COALESCE(registered.role, CASE account.role WHEN 'retailer' THEN 'merchant' ELSE account.role END) AS registeredRole,
+      session.expires_at AS expiresAt
     FROM subscriber_session AS session
     JOIN subscriber AS account ON account.id = session.subscriber_id
+    LEFT JOIN subscriber_registered_role AS registered ON registered.subscriber_id = account.id
     WHERE session.token_digest = ?1 AND session.issued_at <= ?2
       AND session.expires_at > ?2 AND session.revoked_at IS NULL AND account.state = 'active'
   `).bind(await digestSessionToken(token), now).first();

@@ -16,7 +16,7 @@ test("registration screens are isolated while their fields stay available to the
 
 test("seals display trusted confirmation and preserve email-first authorization", () => {
   const form = read("RegistrationPreview.tsx");
-  assert.match(form, /!emailReady \? 1 : !phoneReady \? 2 : unsupported \? 2 : finalStep/);
+  assert.match(form, /!emailReady \|\| !emailConfirmed \? 1 : !phoneReady \? 2 : finalStep/);
   assert.match(form, /const completed = completedSteps\.has\(index\)/);
   assert.match(form, /if \(ok\) \{\s*setConfirmed/);
   assert.match(form, /previousAuthorizedPhone\.current && phone !== previousAuthorizedPhone\.current/);

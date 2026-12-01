@@ -1,4 +1,4 @@
-const categories = new Set(["supplier", "retailer", "courier", "consumer"]);
+const categories = new Set(["supplier", "merchant", "retailer", "courier", "consumer", "sales_representative", "factory"]);
 const encoder = new TextEncoder();
 
 async function identityDigest(key, value) {
@@ -32,12 +32,16 @@ export async function searchSubscribers(database, actor, {
   const entry = audit(database, actor, nationalId === null ? "subscriber_search" : "identity_search", null, now);
   const digest = nationalId === null ? null : await identityDigest(identityKey, nationalId);
   const [access, page] = await database.batch([entry.statement, database.prepare(`
-    SELECT account.id AS subscriberId, account.role, account.state, account.full_name AS fullName,
+    SELECT account.id AS subscriberId,
+      COALESCE(registered.role, CASE account.role WHEN 'retailer' THEN 'merchant' ELSE account.role END) AS role,
+      account.role AS databaseRole, account.state, account.full_name AS fullName,
       business.name AS businessName
     FROM subscriber AS account
+    LEFT JOIN subscriber_registered_role AS registered ON registered.subscriber_id = account.id
     LEFT JOIN subscriber_business AS business ON business.subscriber_id = account.id
     WHERE EXISTS (SELECT 1 FROM administrator_access_event WHERE id = ?1)
-      AND (?2 IS NULL OR account.role = ?2) AND account.id > ?3
+      AND (?2 IS NULL OR COALESCE(registered.role, CASE account.role WHEN 'retailer' THEN 'merchant' ELSE account.role END) = ?2
+        OR (?2 = 'retailer' AND account.role = 'retailer')) AND account.id > ?3
       AND ((?4 IS NOT NULL AND account.id IN (
           SELECT subscriber_id FROM subscriber_identity_lookup WHERE lookup_digest = ?4
         )) OR (?4 IS NULL AND (?5 = '' OR account.id = ?5 OR account.phone = ?5

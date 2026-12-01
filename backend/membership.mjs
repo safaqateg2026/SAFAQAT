@@ -37,18 +37,21 @@ export function membershipProgress(role, eligibleProgress) {
 
 export async function readOwnMembershipProgress(db, actor) {
   const row = await db.prepare(`
-    SELECT subscriber.role, subscriber.full_name AS name,
+    SELECT COALESCE(registered.role, CASE subscriber.role WHEN 'retailer' THEN 'merchant' ELSE subscriber.role END) AS registeredRole,
+      subscriber.role AS databaseRole, subscriber.full_name AS name,
       identity.membership_number AS membershipNumber, identity.joined_at AS joinedAt,
       COALESCE(SUM(event.amount), 0) AS total
     FROM subscriber
+    LEFT JOIN subscriber_registered_role AS registered ON registered.subscriber_id = subscriber.id
     JOIN subscriber_membership_identity AS identity ON identity.subscriber_id = subscriber.id
     LEFT JOIN subscriber_membership_progress_event AS event ON event.subscriber_id = subscriber.id
     WHERE subscriber.id = ?1 AND subscriber.state = 'active'
     GROUP BY subscriber.id
   `).bind(actor.subscriberId).first();
   if (!row) return null;
-  const { role, name, membershipNumber, joinedAt, total } = row;
-  return { role, name, membershipNumber, joinedAt, ...membershipProgress(role, total) };
+  const { registeredRole, name, membershipNumber, joinedAt, total } = row;
+  const thresholdsRole = registeredRole === "merchant" ? "retailer" : registeredRole;
+  return { role: registeredRole, name, membershipNumber, joinedAt, ...membershipProgress(thresholdsRole, total) };
 }
 
 // Keep this write path off public routes until eligibility and reversal rules are approved.

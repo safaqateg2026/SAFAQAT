@@ -18,10 +18,12 @@ const daySeconds = 86400;
 const dailyRecipientLimit = 10;
 const dailyProjectLimit = 100;
 
-function json(status, body) {
+function json(status, body, sessionCookie = null) {
+  const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
+  if (sessionCookie) headers["Set-Cookie"] = sessionCookie;
   return Response.json(body, {
     status,
-    headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
+    headers,
   });
 }
 
@@ -205,7 +207,7 @@ export async function handleGooglePhoneAuthorization(request, env, {
   if (!proof) return json(401, { error: "google_verification_required" });
   if (action === "complete") {
     const result = await googleRegistrationSubmission(env, proof, request.method, read ? null : await readBody(request, 4096), now);
-    return json(result.status, result.body);
+    return json(result.status, result.body, result.sessionCookie);
   }
   if (action === "draft") {
     const scope = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify(["draft", proof.digest, proof.registration_role]))));

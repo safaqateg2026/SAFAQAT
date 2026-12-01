@@ -214,39 +214,69 @@ export function PhoneVerification({ language, locked = false }: { language: Lang
   </section>;
 }
 
-export function GmailVerification({ language, googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false }: {
+export function GmailVerification({ language, googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false,
+  onConfirmed }: {
   language: Language; googleEnabled?: boolean; verifiedEmail?: string;
   canRestartEnrollment?: boolean;
+  onConfirmed?: (email: string | null) => void;
 }) {
   const copy = registrationMessages[language];
   const ar = language === "ar";
   const verifiedLabel = ar ? "تم توثيق البريد الإلكتروني" : "Email verified";
-  if (googleEnabled) return <section className="registration-contact-section" aria-label={copy.gmailVerification}>
+  const [email, setEmail] = useState(verifiedEmail);
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setEmail(verifiedEmail);
+    setConfirmed(false);
+    setError("");
+    onConfirmed?.(null);
+  }, [verifiedEmail, onConfirmed]);
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const matchesVerifiedEmail = Boolean(verifiedEmail) && email.trim().toLowerCase() === verifiedEmail.trim().toLowerCase();
+  function confirmEmail() {
+    if (!matchesVerifiedEmail) {
+      setConfirmed(false);
+      setError(ar ? "يجب أن يطابق البريد المحدد البريد الموثق عبر Google." : "The selected email must match the Google-verified address.");
+      return;
+    }
+    setError("");
+    setConfirmed(true);
+    onConfirmed?.(verifiedEmail);
+  }
+  return <section className="registration-contact-section" aria-label={copy.gmailVerification}>
+    <label className="registration-email-autofill-label">{copy.email}
+      <input name="email" type="email" autoComplete="email" inputMode="email" dir="ltr"
+        aria-label={copy.email} aria-describedby="registration-email-status" required maxLength={254}
+        value={email} onChange={event => { setEmail(event.target.value); setConfirmed(false); setError(""); onConfirmed?.(null); }} />
+    </label>
     {verifiedEmail ? <>
-      <div className="registration-verified-email-row">
-        <input name="email" type="email" dir="ltr" aria-label={copy.email} value={verifiedEmail} readOnly />
+      {confirmed ? <>
+        <p className="registration-integration-status" role="status">{verifiedLabel}</p>
         <button type="button" disabled className="registration-email-verified" aria-label={verifiedLabel}>
           <span aria-hidden="true">✓</span>
         </button>
-      </div>
-      <p className="registration-integration-status" role="status">{verifiedLabel}</p>
-      <div className="registration-google-actions">
-        <button type="submit" form="safaqat-google-switch">{ar ? "تبديل الحساب" : "Switch account"}</button>
-        {canRestartEnrollment && (
-          <button type="submit" form="safaqat-google-restart">{ar ? "بدء التسجيل من جديد" : "Restart enrollment"}</button>
-        )}
-      </div>
-    </> : <button type="submit" form="safaqat-google-sign-in" className="registration-google-button">
+        <div className="registration-google-actions">
+          <button type="submit" form="safaqat-google-switch">{ar ? "تبديل الحساب" : "Switch account"}</button>
+          {canRestartEnrollment && (
+            <button type="submit" form="safaqat-google-restart">{ar ? "بدء التسجيل من جديد" : "Restart enrollment"}</button>
+          )}
+        </div>
+      </> : <button type="button" className="registration-email-confirm" disabled={!matchesVerifiedEmail}
+        onClick={confirmEmail}>{ar ? "تأكيد هذا البريد الإلكتروني" : "Confirm this email"}</button>}
+    </> : googleEnabled ? <button type="submit" form="safaqat-google-sign-in" className="registration-google-button" disabled={!validEmail}>
       <GoogleMark />{ar ? "المتابعة باستخدام Google" : "Continue with Google"}
-    </button>}
-  </section>;
-  return <section className="registration-contact-section" aria-label={copy.gmailVerification}>
-    <button type="button" className="registration-google-button" disabled aria-describedby="gmail-unavailable">
-      <GoogleMark />{ar ? "المتابعة باستخدام Google" : "Continue with Google"}
-    </button>
-    <p id="gmail-unavailable" className="registration-integration-status" role="status">
-      {ar ? "التسجيل العام غير متاح حاليًا. يلزم توثيق البريد عبر Google قبل إدخال رقم الهاتف."
-        : "Public enrollment is currently closed. Verify your Google email before entering your mobile number."}
+    </button> : null}
+    {!googleEnabled && <p id="gmail-unavailable" className="registration-integration-status" role="status">
+      {ar ? "التسجيل العام غير متاح حاليًا. لن يُرسل رمز حتى يصبح التحقق متاحًا وتؤكد البريد المحدد."
+        : "Public enrollment is currently closed. No code will be sent until verification is available and you confirm the selected email."}
+    </p>}
+    <p id="registration-email-status" className="registration-integration-status" role="status">
+      {error || (confirmed ? verifiedLabel : verifiedEmail && !matchesVerifiedEmail
+        ? (ar ? "يجب أن يطابق البريد المحدد البريد الموثق عبر Google." : "The selected email must match the Google-verified address.")
+        : verifiedEmail
+          ? (ar ? "أكد البريد المحدد قبل طلب رمز التحقق." : "Confirm the selected email before requesting a verification code.")
+        : (ar ? "اختر بريدًا محفوظًا أو أدخله يدويًا؛ لن يُرسل رمز قبل التحقق والتأكيد." : "Choose a saved email or enter one manually; no code is sent before verification and confirmation."))}
     </p>
   </section>;
 }

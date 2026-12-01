@@ -61,6 +61,9 @@ function setup(t) {
       email
     );
 
+    sql.prepare("INSERT INTO subscriber_registered_role(subscriber_id,role,registered_at) VALUES(?,?,100)")
+      .run(actor.id, actor.role);
+
     sql.prepare(`
       UPDATE subscriber
       SET phone_verified_at=101,

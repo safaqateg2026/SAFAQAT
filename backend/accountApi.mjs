@@ -62,7 +62,7 @@ export function createAccountApi({ database, privateBucket, origin, clock, invoi
       return progress ? json(200, progress) : notFound();
     }
     if (path === "/api/account/session") {
-      return json(200, { role: actor.role, expiresAt: actor.expiresAt });
+      return json(200, { role: actor.role, registeredRole: actor.registeredRole ?? actor.role, expiresAt: actor.expiresAt });
     }
     if (document) {
       if (!privateBucket) return notFound();
