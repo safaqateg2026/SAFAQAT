@@ -60,6 +60,7 @@ export async function readSubscriberDossier(
     access,
     accounts,
     businesses,
+    factoryProfiles,
     vehicles,
     policies,
     reviews,
@@ -69,7 +70,9 @@ export async function readSubscriberDossier(
     audit,
 
     query(`
-      SELECT id AS subscriberId, role, state,
+      SELECT subscriber.id AS subscriberId, subscriber.role AS databaseRole,
+        COALESCE(registered.role, CASE subscriber.role WHEN 'retailer' THEN 'merchant' ELSE subscriber.role END) AS registeredRole,
+        subscriber.state,
         full_name AS fullName, birth_date AS birthDate,
         phone, email,
         phone_verified_at AS phoneVerifiedAt,
@@ -79,6 +82,7 @@ export async function readSubscriberDossier(
         address, latitude, longitude, language,
         created_at AS createdAt
       FROM subscriber
+      LEFT JOIN subscriber_registered_role AS registered ON registered.subscriber_id = subscriber.id
       WHERE id = ?1 AND ${guard}
     `),
 
@@ -86,6 +90,12 @@ export async function readSubscriberDossier(
       SELECT name, activity_code AS activityCode,
         premises_address AS premisesAddress
       FROM subscriber_business
+      WHERE subscriber_id = ?1 AND ${guard}
+    `),
+
+    query(`
+      SELECT business_name AS businessName, premises_address AS premisesAddress
+      FROM subscriber_factory_profile
       WHERE subscriber_id = ?1 AND ${guard}
     `),
 
@@ -146,6 +156,7 @@ export async function readSubscriberDossier(
 
   const account = accounts.results[0];
   if (!account) return null;
+  account.role = account.registeredRole ?? account.databaseRole;
 
   const dossier = {
     account,
@@ -160,8 +171,12 @@ export async function readSubscriberDossier(
   };
 
   if (account.role === "supplier" ||
-      account.role === "retailer") {
+      account.role === "retailer" || account.role === "merchant") {
     dossier.business = businesses.results[0] ?? null;
+  }
+
+  if (account.role === "factory") {
+    dossier.business = factoryProfiles.results[0] ?? null;
   }
 
   if (account.role === "courier") {

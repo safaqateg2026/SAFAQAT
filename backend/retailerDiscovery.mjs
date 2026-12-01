@@ -17,7 +17,10 @@ const candidates = `
       ON favorite.retailer_id = retailer.id AND favorite.consumer_id = ?1
     WHERE coverage.governorate_code = ?2 AND retailer.role = 'retailer' AND retailer.state = 'active'
       AND retailer.latitude IS NOT NULL AND retailer.longitude IS NOT NULL
-      AND EXISTS (SELECT 1 FROM subscriber WHERE id = ?1 AND role = 'consumer' AND state = 'active')
+      AND EXISTS (SELECT 1 FROM subscriber
+        JOIN subscriber_registered_role AS registered ON registered.subscriber_id = subscriber.id
+        WHERE subscriber.id = ?1 AND subscriber.role = 'consumer' AND registered.role = 'consumer'
+          AND subscriber.state = 'active')
       AND (
         coverage.mode = 'governorate'
         OR (coverage.mode = 'districts' AND EXISTS (
@@ -84,7 +87,10 @@ export async function addFavorite(database, actor, location, retailerId, now) {
 export async function removeFavorite(database, actor, retailerId) {
   const row = await database.prepare(`
     DELETE FROM consumer_retailer_favorite WHERE consumer_id = ?1 AND retailer_id = ?2
-      AND EXISTS (SELECT 1 FROM subscriber WHERE id = ?1 AND role = 'consumer' AND state = 'active')
+      AND EXISTS (SELECT 1 FROM subscriber
+        JOIN subscriber_registered_role AS registered ON registered.subscriber_id = subscriber.id
+        WHERE subscriber.id = ?1 AND subscriber.role = 'consumer' AND registered.role = 'consumer'
+          AND subscriber.state = 'active')
     RETURNING retailer_id
   `).bind(actor.subscriberId, retailerId).first();
   return Boolean(row);

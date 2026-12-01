@@ -173,12 +173,17 @@ export default function SafaqatLanding() {
   const verifiedEmail = typeof googleStatus === "object" ? googleStatus.email : undefined;
   const canRestartEnrollment = googleEnabled && typeof googleStatus === "object" &&
     googleStatus.canRestartEnrollment === true;
+  const announceEmailVerified = (email: string) => {
+    if (!dialog?.registration) return;
+    setGoogleStatus({ state: "pending_enrollment", email, role: dialog.registration, expiresIn: 1800 });
+  };
   const direction = language === "ar" ? "rtl" : "ltr";
   const requestInstall = usePwaInstall(language);
 
   useEffect(() => {
     let controller: AbortController;
     let enrollmentEnabled = false;
+    let directEmailEnabled = false;
     const configRequest = new AbortController();
     let expiry: ReturnType<typeof setTimeout>;
 
@@ -209,6 +214,44 @@ export default function SafaqatLanding() {
       }
 
       try {
+        if (directEmailEnabled) {
+          const emailResponse = await fetch("/api/auth/email/registration/status", { cache: "no-store", signal });
+          if (!emailResponse.ok) throw new Error("email_status_unavailable");
+          const emailStatus = await emailResponse.json();
+          if (signal.aborted) return;
+          if (emailStatus.state === "verified") {
+            const status: GoogleStatus = { state: "pending_enrollment", email: emailStatus.email,
+              role: registrationRole(emailStatus.role), expiresIn: emailStatus.expiresIn };
+            setGoogleStatus(status);
+            expiry = setTimeout(() => setGoogleStatus("expired"), status.expiresIn * 1000);
+            const savedRole = registrationRole(emailStatus.role);
+            if (savedRole && (initial || result === "registration_required")) {
+              window.history.replaceState(window.history.state, "", "/?registration=" + savedRole);
+              setDialog({ registration: savedRole, title: "", description: "" });
+            }
+            return;
+          }
+          if (emailStatus.state === "pending") {
+            const savedRole = registrationRole(emailStatus.role);
+            if (savedRole && initial) setDialog({ registration: savedRole, title: "", description: "" });
+          }
+          if (emailStatus.state === "unverified") {
+            const legacyResponse = await fetch("/api/auth/google/status", { cache: "no-store", signal });
+            if (legacyResponse.ok) {
+              const legacy: GoogleStatus = await legacyResponse.json();
+              if (signal.aborted) return;
+              setGoogleStatus(legacy);
+              expiry = setTimeout(() => setGoogleStatus("expired"), legacy.expiresIn * 1000);
+              const legacyRole = registrationRole(legacy.role);
+              if (legacyRole && legacy.state === "pending_enrollment" && initial) {
+                setDialog({ registration: legacyRole, title: "", description: "" });
+              }
+              return;
+            }
+          }
+          setGoogleStatus("expired");
+          return;
+        }
         const response = await fetch("/api/auth/google/status", {
           cache: "no-store", signal,
         });
@@ -245,7 +288,10 @@ export default function SafaqatLanding() {
     async function configure() {
       try {
         const response = await fetch("/api/auth/google/config", { cache: "no-store", signal: configRequest.signal });
-        if (!response.ok || (await response.json()).enrollmentEnabled !== true || configRequest.signal.aborted) return;
+        if (!response.ok) return;
+        const configuration = await response.json();
+        if (configuration.enrollmentEnabled !== true || configRequest.signal.aborted) return;
+        directEmailEnabled = configuration.directEmailEnabled === true;
         enrollmentEnabled = true;
         setOwnerEntry(document.querySelector<HTMLMetaElement>('meta[name="safaqat-owner-entry"]')?.content ?? "");
         setGoogleEnabled(true);
@@ -474,11 +520,13 @@ export default function SafaqatLanding() {
               googleStatus.role === dialog.registration ?
               <RegistrationDraft key={verifiedEmail + ":" + dialog.registration} role={dialog.registration} language={language}>
                 {draft => <RegistrationPreview role={dialog.registration!} language={language} googleEnabled
-                  canRestartEnrollment={canRestartEnrollment} embeddedAndroid={embeddedAndroid} verifiedEmail={verifiedEmail} draft={draft} />}
+                  embeddedAndroid={embeddedAndroid} verifiedEmail={verifiedEmail} draft={draft}
+                  onEmailVerified={announceEmailVerified} />}
               </RegistrationDraft> :
               <RegistrationPreview key={dialog.registration + ":" + (verifiedEmail ?? "")}
                 role={dialog.registration} language={language} googleEnabled={googleEnabled}
-                canRestartEnrollment={canRestartEnrollment} embeddedAndroid={embeddedAndroid} verifiedEmail={typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" && googleStatus.role !== dialog.registration ? undefined : verifiedEmail} />
+                embeddedAndroid={embeddedAndroid} verifiedEmail={typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" && googleStatus.role !== dialog.registration ? undefined : verifiedEmail}
+                onEmailVerified={announceEmailVerified} />
           )}
           {dialog?.shareUrl && (
             <input className="safaqat-share-link" aria-label={messages.shareLink} dir="ltr" readOnly value={dialog.shareUrl} onFocus={event => event.currentTarget.select()} />

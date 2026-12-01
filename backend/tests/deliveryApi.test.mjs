@@ -33,6 +33,9 @@ async function setup(t) {
       "+2010" + String(number).padStart(8, "0")
     );
 
+    sql.prepare("INSERT INTO subscriber_registered_role(subscriber_id,role,registered_at) VALUES(?, 'consumer',100)")
+      .run(id);
+
     for (const policy of [
       "terms", "privacy", "commission",
       "sales_purchase", "delivery"

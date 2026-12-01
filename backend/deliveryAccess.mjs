@@ -38,6 +38,21 @@ export async function readPrivateDeliveryRoute(
     WHERE r.id = ?2
       AND s.role = ?3
       AND s.state = 'active'
+      AND EXISTS (SELECT 1 FROM subscriber_registered_role AS registered
+        WHERE registered.subscriber_id = s.id AND (
+          (s.role = 'consumer' AND registered.role = 'consumer') OR
+          (s.role = 'retailer' AND registered.role = 'merchant') OR
+          (s.role = 'supplier' AND registered.role = 'supplier' AND EXISTS (
+            SELECT 1 FROM subscriber_verification_review AS review
+            WHERE review.subscriber_id = s.id AND review.decision = 'approved'
+              AND review.reviewed_at = (SELECT MAX(latest.reviewed_at) FROM subscriber_verification_review AS latest
+                WHERE latest.subscriber_id = s.id))) OR
+          (s.role = 'courier' AND registered.role = 'courier' AND EXISTS (
+            SELECT 1 FROM subscriber_verification_review AS review
+            WHERE review.subscriber_id = s.id AND review.decision = 'approved'
+              AND review.reviewed_at = (SELECT MAX(latest.reviewed_at) FROM subscriber_verification_review AS latest
+                WHERE latest.subscriber_id = s.id)))
+        ))
       AND (
         (
           r.requester_id = s.id
@@ -75,6 +90,21 @@ export async function readOwnDeliveryHistory(
     JOIN subscriber AS s ON s.id = ?1
     WHERE s.state = 'active'
       AND s.role = ?2
+      AND EXISTS (SELECT 1 FROM subscriber_registered_role AS registered
+        WHERE registered.subscriber_id = s.id AND (
+          (s.role = 'consumer' AND registered.role = 'consumer') OR
+          (s.role = 'retailer' AND registered.role = 'merchant') OR
+          (s.role = 'supplier' AND registered.role = 'supplier' AND EXISTS (
+            SELECT 1 FROM subscriber_verification_review AS review
+            WHERE review.subscriber_id = s.id AND review.decision = 'approved'
+              AND review.reviewed_at = (SELECT MAX(latest.reviewed_at) FROM subscriber_verification_review AS latest
+                WHERE latest.subscriber_id = s.id))) OR
+          (s.role = 'courier' AND registered.role = 'courier' AND EXISTS (
+            SELECT 1 FROM subscriber_verification_review AS review
+            WHERE review.subscriber_id = s.id AND review.decision = 'approved'
+              AND review.reviewed_at = (SELECT MAX(latest.reviewed_at) FROM subscriber_verification_review AS latest
+                WHERE latest.subscriber_id = s.id)))
+        ))
       AND (
         (
           r.requester_id = s.id

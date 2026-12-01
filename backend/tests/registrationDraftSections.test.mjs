@@ -59,9 +59,11 @@ for (const role of ["consumer", "merchant", "supplier", "courier", "sales_repres
       const { revision } = await read();
       assert.ok((await save(selected, revision, section)).confirmations.includes(section));
     };
-    if (["consumer", "merchant"].includes(role)) {
+    if (["consumer", "merchant", "supplier", "courier"].includes(role)) {
       assert.equal((await save({ fullName: "Example", consumerBirthDate: "2026-11-01" }, 0, "basics")).error, "invalid_section");
       await confirm("basics", { fullName: "Example Subscriber", consumerBirthDate: "1980-04-10" });
+    } else {
+      await confirm("basics", { fullName: "Example Subscriber" });
     }
     if (["merchant", "supplier"].includes(role)) {
       const [activity] = activities[role === "merchant" ? "retailer" : role];
@@ -76,9 +78,10 @@ for (const role of ["consumer", "merchant", "supplier", "courier", "sales_repres
     for (const section of ["identity", "licenses", "coverage", "policies"]) {
       assert.equal((await save(selected, revision, section)).error, "invalid_section");
     }
-    if (["sales_representative", "factory"].includes(role)) {
-      assert.equal((await save(address, revision, "location")).error, "invalid_section");
-      assert.deepEqual((await read()).confirmations, []);
-    }
+    await confirm("location", address);
+    const restored = await read();
+    assert.ok(restored.confirmations.includes("basics"));
+    assert.ok(restored.confirmations.includes("location"));
+    assert.equal(restored.fields.fullName, "Example Subscriber");
   });
 }

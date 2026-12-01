@@ -5,7 +5,8 @@ export function databaseForTest(t) {
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
   const migrations = new URL("../migrations/", import.meta.url);
-  for (const migration of readdirSync(migrations).filter(name => name.endsWith(".sql")).sort()) {
+  for (const migration of readdirSync(migrations)
+    .filter(name => name.endsWith(".sql") && name !== "0019_sms_verification.sql").sort()) {
     sql.exec(readFileSync(new URL(migration, migrations), "utf8"));
   }
   const database = {
@@ -27,6 +28,7 @@ export function databaseForTest(t) {
           return {
             first: async () => sql.prepare(statement).get(named) ?? null,
             all: async () => ({ results: sql.prepare(statement).all(named) }),
+            run: async () => ({ success: Boolean(sql.prepare(statement).run(named)) }),
             batchRows: () => sql.prepare(statement).all(named),
           };
         },

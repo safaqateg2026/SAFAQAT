@@ -3,16 +3,14 @@ import businessActivities from "../../../shared/businessActivities.json";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Language } from "./landingMessages";
 import { registrationMessages } from "./registrationMessages";
-import BirthDateFields from "./BirthDateFields";
+import BirthDateFields, { type RegistrationBirthRole } from "./BirthDateFields";
 import RegistrationLocation from "./RegistrationLocation";
-import RegistrationCamera from "./RegistrationCamera";
-import VerificationDossier from "./VerificationDossier";
 import RegistrationPlateArtwork from "./RegistrationPlateArtwork";
 import SelectionList from "./SelectionList";
 import OptionalImagePicker from "./OptionalImagePicker";
 import { GmailVerification } from "./ContactVerification";
-import ContextHelp from "./ContextHelp";
 import EmailPhoneAuthorization from "./EmailPhoneAuthorization";
+import ContextHelp from "./ContextHelp";
 import "./RegistrationPreview.css";
 import { ScrollToTop } from "./ScrollProgressRegion";
 import type { Draft, SubmissionReceipt } from "./RegistrationDraft";
@@ -28,9 +26,9 @@ const vehicleTypes = (language: Language) => {
   ];
 };
 
-export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false, draft, preview = false, embeddedAndroid = false }: {
+export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", draft, preview = false, embeddedAndroid = false, onEmailVerified }: {
   role: RegistrationRole; language: Language; initialVehicleType?: string; googleEnabled?: boolean; verifiedEmail?: string;
-  canRestartEnrollment?: boolean; draft?: Draft; preview?: boolean; embeddedAndroid?: boolean;
+  draft?: Draft; preview?: boolean; embeddedAndroid?: boolean; onEmailVerified?: (email: string) => void;
 }) {
   const copy = registrationMessages[language];
   const ar = language === "ar";
@@ -38,30 +36,27 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const [name, setName] = useState(fields?.fullName ?? "");
   const [businessName, setBusinessName] = useState(fields?.businessName ?? "");
   const business = role === "merchant" || role === "supplier";
+  const factory = role === "factory";
+  const businessSection = business || factory;
   const courier = role === "courier";
   const consumer = role === "consumer";
-  const identity = courier || role === "supplier";
+  const birthRole: RegistrationBirthRole | undefined = consumer ? "consumer" : role === "merchant" ? "retailer"
+    : role === "supplier" || role === "courier" ? role : undefined;
   const [authorization, setAuthorization] = useState<{ email: string | undefined; phone: string } | null>(null);
-  const googlePending = googleEnabled && (!verifiedEmail || authorization?.email !== verifiedEmail);
+  const [emailConfirmed, setEmailConfirmed] = useState(false);
   const [vehicleType, setVehicleType] = useState(fields?.vehicleType ?? initialVehicleType);
   const [businessType, setBusinessType] = useState(fields?.activityCode ?? "");
   const businessTypes = role === "supplier"
     ? businessActivities.supplier
     : businessActivities.retailer;
-  const cameraItems = [
-    { key: "idFront", label: copy.idFront }, { key: "idBack", label: copy.idBack },
-    { key: "faceVideo", label: copy.selfie, selfie: true, videoOnly: true },
-  ];
-  const vehicleItems = vehicleType && vehicleType !== "bicycle" ? [
-    { key: "vehicleLicenseFront", label: copy.vehicleLicenseFront },
-    { key: "vehicleLicenseBack", label: copy.vehicleLicenseBack },
-    { key: "drivingLicenseFront", label: copy.drivingLicenseFront },
-    { key: "drivingLicenseBack", label: copy.drivingLicenseBack },
-    { key: "vehiclePhoto", label: copy.vehiclePhoto },
-  ] : [];
 
-  const policies = [copy.terms, copy.privacy, copy.commission, copy.sales, copy.deliveryPolicy];
-  const unsupported = role === "sales_representative" || role === "factory";
+  const policies = [
+    { label: copy.terms, href: "/terms/" },
+    { label: copy.privacy, href: "/privacy/" },
+    { label: copy.commission, href: "/commission/" },
+    { label: copy.sales, href: "/sales/" },
+    { label: copy.deliveryPolicy, href: "/delivery/" },
+  ];
   const [confirmed, setConfirmed] = useState(() => new Set(draft?.confirmations ?? []));
   const [saving, setSaving] = useState<string>();
   const [sectionStatus, setSectionStatus] = useState<Record<string, string>>({});
@@ -69,9 +64,9 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const [accepted, setAccepted] = useState(false);
   const [completionMessage, setCompletionMessage] = useState("");
   const [receipt, setReceipt] = useState(draft?.completion?.submission);
-  const canSubmit = Boolean(draft?.completion?.policyVersions) && (consumer || role === "merchant");
+  const canSubmit = Boolean(draft?.completion?.policyVersions);
   const requiredConfirmed = confirmed.has("basics") && confirmed.has("location") &&
-    (consumer || confirmed.has("business"));
+    (businessSection ? confirmed.has("business") : courier ? confirmed.has("vehicle") : true);
   const previousAuthorizedPhone = useRef<string>(null);
   const onPhoneAuthorized = useCallback((phone: string | null) => {
     if (phone) {
@@ -83,24 +78,29 @@ export default function RegistrationPreview({ role, language, initialVehicleType
     }
     setAuthorization(phone ? { email: verifiedEmail, phone } : null);
   }, [verifiedEmail]);
-  const hasBasics = consumer || role === "merchant";
-  const emailReady = googleEnabled && Boolean(verifiedEmail);
-  const phoneReady = googleEnabled && !googlePending;
-  const addressStep = courier ? (vehicleType !== "bicycle" ? 6 : 5) : business ? 5 : 4;
+  const onEmailConfirmed = useCallback((email: string | null) => {
+    setEmailConfirmed(email !== null && (!verifiedEmail || email.trim().toLowerCase() === verifiedEmail.trim().toLowerCase()));
+    if (email === null || (verifiedEmail && email.trim().toLowerCase() !== verifiedEmail.trim().toLowerCase())) setAuthorization(null);
+    if (email) onEmailVerified?.(email.trim().toLowerCase());
+  }, [verifiedEmail, onEmailVerified]);
+  const hasBasics = true;
+  const emailReady = googleEnabled && (Boolean(verifiedEmail) || emailConfirmed);
+  const phoneReady = emailReady && emailConfirmed && authorization?.email === verifiedEmail;
+  const addressStep = businessSection || courier ? 5 : 4;
   const finalStep = addressStep + (business ? 2 : 1);
   const completedSteps = new Set<number>();
   if (emailReady) completedSteps.add(1);
   if (phoneReady) {
     completedSteps.add(2);
     if (hasBasics && confirmed.has("basics")) completedSteps.add(3);
-    if ((business && confirmed.has("business")) || (courier && confirmed.has("vehicle"))) completedSteps.add(4);
+    if ((businessSection && confirmed.has("business")) || (courier && confirmed.has("vehicle"))) completedSteps.add(4);
     if (confirmed.has("location")) completedSteps.add(addressStep);
     if (business && confirmed.has("optional")) completedSteps.add(addressStep + 1);
   }
   if (receipt) completedSteps.add(finalStep);
   const firstIncomplete = Array.from({ length: finalStep }, (_, i) => i + 1)
     .find(index => !completedSteps.has(index)) ?? finalStep;
-  const lastAccessible = preview ? finalStep : !emailReady ? 1 : !phoneReady ? 2 : unsupported ? 2 : finalStep;
+  const lastAccessible = preview ? finalStep : !emailReady || !emailConfirmed ? 1 : !phoneReady ? 2 : finalStep;
   const restoredStep = receipt ? finalStep : draft && draft.step >= 3 ? draft.step : firstIncomplete;
   const activeStep = Math.min(requestedStep ?? (preview ? 1 : restoredStep), lastAccessible);
   const viewport = useRef<HTMLDivElement>(null);
@@ -210,47 +210,38 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const step = (index: number, title: string, content: React.ReactNode) => ({ index, title, content });
   const stages = [
     step(1, emailLabel, <fieldset className="registration-section registration-gmail-section">
-      <legend>{ar ? "توثيق البريد الإلكتروني عبر Google (مطلوب)" : "Google email verification (required)"}</legend>
-      <GmailVerification language={language} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail}
-        canRestartEnrollment={canRestartEnrollment} />
+      <legend>{ar ? "التحقق من البريد الإلكتروني (مطلوب)" : "Email verification (required)"}</legend>
+      <GmailVerification language={language} role={role} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail}
+        onConfirmed={onEmailConfirmed} />
       {embeddedAndroid && <p role="note">{ar ? "افتح الصفحة في متصفح هاتفك لمتابعة توثيق Google." : "Open this page in your phone browser to continue Google verification."}</p>}
     </fieldset>),
     step(2, phoneLabel, <fieldset className="registration-section registration-phone-section">
       <legend>{phoneLabel}</legend>
-      <EmailPhoneAuthorization key={verifiedEmail} language={language} verified={emailReady} active={activeStep === 2}
+      <EmailPhoneAuthorization key={verifiedEmail} language={language} verified={emailReady && emailConfirmed} active={activeStep === 2}
         onAuthorized={onPhoneAuthorized} initialPhone={fields?.draftPhone} />
-      {unsupported && <p role="note">{ar ? "متطلبات التسجيل والتفعيل لهذا الدور بانتظار الاعتماد."
-        : "Registration and activation requirements for this role are awaiting approval."}</p>}
     </fieldset>),
 
-    step(3, consumer || role === "merchant" ? copy.basics : copy.personalVerification, consumer || role === "merchant" ? <>
+    step(3, copy.basics, <>
       <fieldset className="registration-section registration-basic-section"
         disabled={Boolean(saving)}>
         <legend>{copy.basics}</legend>
         <label>{copy.name}<input name="fullName" required maxLength={150} value={name} onChange={event => { setName(event.target.value); invalidate("basics"); }} /></label>
-        <BirthDateFields language={language}
+        {birthRole && <BirthDateFields language={language} role={birthRole}
           initialDate={fields?.consumerBirthDate}
-          onDateChange={() => invalidate("basics")} />
-        {consumer && <OptionalImagePicker language={language} label={copy.addImage} name="consumerProfileImage" />}
+          onDateChange={() => invalidate("basics")} />}
         {sectionButton("basics", 4)}
       </fieldset>
-    </> : identity ? <fieldset className="registration-section registration-identity-section">
-      <legend>{copy.personalVerification}</legend>
-      <RegistrationCamera language={language} items={cameraItems} />
-      <VerificationDossier role={role} language={language} vehicleType="" section="identity"
-        afterBirth={courier ? <OptionalImagePicker language={language} label={copy.addImage} name="courierProfileImage" /> : undefined} />
-      {unavailableButton(copy.documentCaptureHelp)}
-    </fieldset> : <p>{copy.preview}</p>),
+    </>),
 
-    business ? step(4, copy.business, <fieldset className="registration-section registration-business-section" disabled={Boolean(saving)}>
+    businessSection ? step(4, copy.business, <fieldset className="registration-section registration-business-section" disabled={Boolean(saving)}>
       <legend>{copy.business}</legend>
       <label>{copy.businessName}<input name="businessName" required maxLength={150} value={businessName} onChange={event => { setBusinessName(event.target.value); invalidate("business"); }} /></label>
-      <SelectionList label={copy.businessType} value={businessType} options={businessTypes.map(item => ({ value: item.id, label: item[language] }))}
-        onChange={value => { setBusinessType(value); invalidate("business"); }} language={language} placeholder={copy.select} required />
-      <input type="hidden" name="activityCode" value={businessType} />
+      {business && <>
+        <SelectionList label={copy.businessType} value={businessType} options={businessTypes.map(item => ({ value: item.id, label: item[language] }))}
+          onChange={value => { setBusinessType(value); invalidate("business"); }} language={language} placeholder={copy.select} required />
+        <input type="hidden" name="activityCode" value={businessType} />
+      </>}
       <label>{copy.premises}<input name="premisesAddress" defaultValue={fields?.premisesAddress} onChange={() => invalidate("business")} required maxLength={300} /></label>
-      <label className="registration-disabled-field">{copy.commercialRegister}<input disabled value={copy.notActive} readOnly /></label>
-      <label className="registration-disabled-field">{copy.taxCard}<input disabled value={language === "ar" ? "غير منشطة" : copy.notActive} readOnly /></label>
       {sectionButton("business", addressStep)}
     </fieldset>) : null,
 
@@ -260,7 +251,6 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         onChange={value => { setVehicleType(value); invalidate("vehicle"); }} language={language} placeholder={copy.select} required />
       <input type="hidden" name="vehicleType" value={vehicleType} />
       {vehicleType && vehicleType !== "bicycle" && <>
-        {vehicleType === "car" || vehicleType === "truck" ? <p className="registration-ownership-review" role="status">{copy.manualOwnershipReview}</p> : null}
         <RegistrationPlateArtwork key={vehicleType} editable kind={vehicleType === "rider" ? "compact" : "wide"}
           image={`/images/vehicle-plates/${vehicleType === "rider" ? "motorcycle-light-blue" : vehicleType === "car" ? "car-blue" : "transport-red"}.png`}
           letters={fields?.vehicleType === vehicleType ? fields?.plateLetters : undefined}
@@ -270,20 +260,6 @@ export default function RegistrationPreview({ role, language, initialVehicleType
       </>}
       {sectionButton("vehicle", 5, ar ? "تأكيد بيانات المركبة" : "Confirm vehicle information")}
     </fieldset>) : null,
-
-    courier && vehicleType !== "bicycle" ? step(5, copy.vehicleVerification,
-      <fieldset className="registration-section">
-        <legend>{copy.vehicleVerification}</legend>
-        {vehicleType && <RegistrationCamera key={`vehicle-captures-${vehicleType}`} language={language} items={vehicleItems} />}
-        <VerificationDossier
-          key={`vehicle-dossier-${vehicleType}`}
-          role={role}
-          language={language}
-          vehicleType={vehicleType}
-          section="vehicle"
-        />
-        {unavailableButton(copy.documentCaptureHelp)}
-      </fieldset>) : null,
 
     step(addressStep, copy.location, <>
     <RegistrationLocation language={language} initial={fields} disabled={Boolean(saving)} active={activeStep === addressStep}
@@ -307,7 +283,9 @@ export default function RegistrationPreview({ role, language, initialVehicleType
     step(finalStep, ar ? "قبول السياسات" : "Policy Acceptance", <>
       <fieldset className="registration-section registration-policies-section">
         <legend>{ar ? "قبول السياسات" : "Policy Acceptance"}</legend>
-        <ul>{policies.map(policy => <li key={policy}>{policy}</li>)}</ul>
+        <ul>{policies.map(policy => <li key={policy.href}>
+          <a href={policy.href} target="_blank" rel="noopener noreferrer">{policy.label}</a>
+        </li>)}</ul>
         <p>{copy.policyHint}</p>
         {receipt ? <p role="status">
           {receipt.state === "active"
@@ -316,8 +294,8 @@ export default function RegistrationPreview({ role, language, initialVehicleType
           {receipt.membershipNumber && <><span>{ar ? "رقم العضوية:" : "Membership number:"} </span><bdi>{receipt.membershipNumber}</bdi></>}
         </p> : <>
           <p role="note">{!canSubmit
-            ? (ar ? "إرسال التسجيل غير متاح حتى اعتماد السياسات ومتطلبات التحقق."
-              : "Submission is unavailable until policies and verification requirements are approved.")
+              ? (ar ? "الإرسال غير متاح حتى اعتماد إصدارات السياسات ومتطلبات التحقق."
+                : "Submission is unavailable until approved policy versions and verification requirements are ready.")
             : !requiredConfirmed
               ? (ar ? "أكد الأقسام المطلوبة قبل إرسال التسجيل." : "Confirm the required sections before submitting.")
               : (ar ? "راجع السياسات وحدد الموافقة لإرسال التسجيل للمراجعة." : "Review and accept the policies to submit for review.")}</p>

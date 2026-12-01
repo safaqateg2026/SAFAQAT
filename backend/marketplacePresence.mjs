@@ -78,11 +78,17 @@ export async function setCourierAvailable(
     )
     SELECT s.id, 1, ?2, ?3, ?4, ?5
     FROM subscriber AS s
+    JOIN subscriber_registered_role AS registered ON registered.subscriber_id = s.id
     JOIN subscriber_delivery AS d
       ON d.subscriber_id = s.id
     WHERE s.id = ?1
       AND s.role = 'courier'
+      AND registered.role = 'courier'
       AND s.state = 'active'
+      AND EXISTS (SELECT 1 FROM subscriber_verification_review AS review
+        WHERE review.subscriber_id = s.id AND review.decision = 'approved'
+          AND review.reviewed_at = (SELECT MAX(latest.reviewed_at) FROM subscriber_verification_review AS latest
+            WHERE latest.subscriber_id = s.id))
     ON CONFLICT(subscriber_id) DO UPDATE SET
       available = 1,
       latitude = excluded.latitude,

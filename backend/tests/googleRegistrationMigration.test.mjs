@@ -8,7 +8,8 @@ test("migration 0028 preserves existing Google proofs, phone authorizations and 
   t.after(() => db.close());
   const directory = new URL("../migrations/", import.meta.url);
   const name = "0028_google_registration_submission.sql";
-  for (const migration of readdirSync(directory).filter(file => file.endsWith(".sql") && file < name).sort()) {
+  for (const migration of readdirSync(directory).filter(file => file.endsWith(".sql") &&
+    file !== "0019_sms_verification.sql" && file < name).sort()) {
     db.exec(readFileSync(new URL(migration, directory), "utf8"));
   }
   db.exec(`

@@ -45,13 +45,11 @@ export default function RegistrationDraft({ role, language, children }: {
             return;
           }
           let completion: Completion | undefined;
-          if (role === "consumer" || role === "merchant") {
-            try {
-              const availability = await fetch(completionUrl, { cache: "no-store", signal: controller.signal });
-              if (availability.ok) completion = await availability.json();
-            } catch {
-              // Submission remains unavailable when readiness cannot be verified.
-            }
+          try {
+            const availability = await fetch(completionUrl, { cache: "no-store", signal: controller.signal });
+            if (availability.ok) completion = await availability.json();
+          } catch {
+            // Submission remains unavailable when readiness cannot be verified.
           }
           if (!controller.signal.aborted) setDraft({ ...result, completion });
         }

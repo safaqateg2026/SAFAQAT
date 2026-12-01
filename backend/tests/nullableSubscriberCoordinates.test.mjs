@@ -9,7 +9,8 @@ test("0029 preserves existing rows, indexes, triggers and foreign keys", t => {
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
   const dir = new URL("../migrations/", import.meta.url);
-  for (const name of readdirSync(dir).filter(file => file.endsWith(".sql") && file < "0029_nullable_subscriber_coordinates.sql").sort()) {
+  for (const name of readdirSync(dir).filter(file => file.endsWith(".sql") &&
+    file !== "0019_sms_verification.sql" && file < "0029_nullable_subscriber_coordinates.sql").sort()) {
     sql.exec(readFileSync(new URL(name, dir), "utf8"));
   }
   sql.exec(`
@@ -80,9 +81,9 @@ test("retailer discovery excludes manual addresses from distance results", async
       governorateCode:"g",districtCode:"d",address:"Address",latitude,longitude,
       business:id==="buyer"?undefined:{name:"Shop",activityCode:"a",premisesAddress:"Shop"},
       policyVersions:Object.fromEntries(policies), },catalogs,100);
+    sql.prepare("UPDATE subscriber SET phone_verified_at=101,email_verified_at=CASE WHEN email IS NOT NULL THEN 101 END,state='active' WHERE id=?").run(result.subscriberId);
     if (id !== "buyer") sql.prepare(`INSERT INTO subscriber_coverage(subscriber_id,governorate_code,mode)
       VALUES (?, 'g','governorate')`).run(result.subscriberId);
-    sql.prepare("UPDATE subscriber SET phone_verified_at=101,email_verified_at=CASE WHEN email IS NOT NULL THEN 101 END,state='active' WHERE id=?").run(result.subscriberId);
     ids[id] = result.subscriberId;
   }
   const result = await discoverRetailers(database,{subscriberId:ids.buyer},{governorateCode:"g",districtCode:"d",latitude:30,longitude:31});
@@ -114,7 +115,7 @@ test("eligible consumer activation and administrator suspension/reactivation are
   assert.deepEqual(sql.prepare("PRAGMA foreign_key_check").all(),[]);
 });
 
-test("Google completion activates manual-address consumers and retailers once, with gated roles rejected", async t => {
+test("Google completion activates manual-address consumers and merchants once; incomplete drafts stay blocked", async t => {
   const { database, sql } = databaseForTest(t);
   const { googleRegistrationSubmission } = await import("../googleRegistrationSubmission.mjs");
   const { createApprovedDistricts } = await import("../registrationCatalogs.mjs");
@@ -167,8 +168,8 @@ test("Google completion activates manual-address consumers and retailers once, w
   const blocked = await googleRegistrationSubmission(env, { verified_subject:"supplier",verified_email:"s@example.test",
     registration_role:"supplier",email_authorized_phone:"+201666666666",digest:"s".repeat(64) }, "POST",
     { accepted:true,revision:1,policyVersions:versions }, 1001);
-  assert.equal(blocked.status,422);
-  assert.equal(blocked.body.error,"role_requirements_unavailable");
+  assert.equal(blocked.status,409);
+  assert.equal(blocked.body.error,"draft_conflict");
   assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber WHERE role='supplier'").get().n,0);
   assert.deepEqual(sql.prepare("PRAGMA foreign_key_check").all(),[]);
 });

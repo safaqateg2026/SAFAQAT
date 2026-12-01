@@ -40,8 +40,21 @@ export async function saveCoverage(database, actor, coverage, catalog) {
     throw new TypeError("invalid coverage radius");
   }
   const serviceAccount = `
-    SELECT id FROM subscriber WHERE id = ?1 AND state = 'active'
-      AND role IN ('supplier', 'retailer', 'courier')
+    SELECT account.id FROM subscriber AS account
+    JOIN subscriber_registered_role AS registered ON registered.subscriber_id = account.id
+    WHERE account.id = ?1 AND account.state = 'active' AND (
+      (registered.role = 'merchant' AND account.role = 'retailer') OR
+      (registered.role = 'supplier' AND account.role = 'supplier'
+        AND EXISTS (SELECT 1 FROM subscriber_verification_review AS review
+          WHERE review.subscriber_id = account.id AND review.decision = 'approved'
+            AND review.reviewed_at = (SELECT MAX(latest.reviewed_at) FROM subscriber_verification_review AS latest
+              WHERE latest.subscriber_id = account.id))) OR
+      (registered.role = 'courier' AND account.role = 'courier'
+        AND EXISTS (SELECT 1 FROM subscriber_verification_review AS review
+          WHERE review.subscriber_id = account.id AND review.decision = 'approved'
+            AND review.reviewed_at = (SELECT MAX(latest.reviewed_at) FROM subscriber_verification_review AS latest
+              WHERE latest.subscriber_id = account.id)))
+    )
   `;
   const upsert = database.prepare(`
     INSERT INTO subscriber_coverage

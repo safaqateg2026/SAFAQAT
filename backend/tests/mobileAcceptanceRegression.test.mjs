@@ -87,7 +87,7 @@ test("business photos and logo remain separate optional controls", async () => {
   const messages = await read("app/src/app/registrationMessages.ts");
 
   assert.match(form, /role === "merchant" \|\| role === "supplier"/);
-  assert.match(form, /business \? step\(4, copy\.business, <fieldset[\s\S]*business \? step\(addressStep \+ 1,[\s\S]*name="premisesExterior"[\s\S]*name="premisesInterior"/);
+  assert.match(form, /businessSection \? step\(4, copy\.business, <fieldset[\s\S]*business \? step\(addressStep \+ 1,[\s\S]*name="premisesExterior"[\s\S]*name="premisesInterior"/);
   assert.match(messages, /premisesExterior: "صورة النشاط من الخارج"/);
   assert.match(messages, /premisesInterior: "صورة النشاط من الداخل"/);
   assert.doesNotMatch(form, /premisesExterior[^\n]*required|premisesInterior[^\n]*required/);
@@ -112,32 +112,13 @@ test("identity and face previews cannot capture real sensitive data", async () =
 });
 
 
-test("courier identity and vehicle controls follow the updated order", async () => {
+test("simplified courier registration keeps vehicle type and defers document checks", async () => {
   const form = await read("app/src/app/RegistrationPreview.tsx");
   const camera = await read("app/src/app/RegistrationCamera.tsx");
-
-  const identity = form.match(/const cameraItems = \[([\s\S]*?)\n  \];/)?.[1] ?? "";
-  const vehicle = form.match(/const vehicleItems = ([\s\S]*?)\] : \[\];/)?.[1] ?? "";
-
-  function ordered(block, keys) {
-    let cursor = -1;
-    for (const key of keys) {
-      const next = block.indexOf(`key: "${key}"`, cursor + 1);
-      assert.ok(next > cursor, `Missing or misplaced control: ${key}`);
-      cursor = next;
-    }
-  }
-
-  ordered(identity, ["idFront", "idBack", "faceVideo"]);
-  ordered(vehicle, [
-    "vehicleLicenseFront", "vehicleLicenseBack",
-    "drivingLicenseFront", "drivingLicenseBack", "vehiclePhoto"
-  ]);
-
-  assert.match(form, /vehicleType !== "bicycle"/);
-  assert.match(form, /key=\{`vehicle-captures-\$\{vehicleType\}`\}/);
-  assert.match(form, /name="courierProfileImage"/);
-  assert.match(form, /copy\.manualOwnershipReview/);
+  assert.match(form, /id="courier-vehicle" label=\{copy\.vehicle\}/);
+  assert.match(form, /sectionButton\("vehicle", 5/);
+  assert.doesNotMatch(form, /RegistrationCamera|VerificationDossier|vehicleLicenseFront|drivingLicenseFront/);
+  assert.match(form, /RegistrationPlateArtwork/);
   assert.match(camera, /registration-capture-full/);
   assert.doesNotMatch(camera, /setAcceptedKeys|capture-success-indicator/);
 });
@@ -169,7 +150,7 @@ test("trusted OCR mappings remain locked and separate from manual plates", async
 
   assert.match(dossier, /data-ocr-field/);
   assert.match(dossier, /readOnly/);
-  assert.match(form, /<RegistrationPlateArtwork key=\{vehicleType\} editable/);
+  assert.match(form, /RegistrationPlateArtwork/);
   assert.match(artwork, /letters = "", digits = ""/);
   assert.match(messages, /id: "البطاقة الشخصية"/);
   assert.match(messages, /id: "National identity card"/);

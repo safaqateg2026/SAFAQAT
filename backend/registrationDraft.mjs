@@ -11,8 +11,10 @@ const fieldLimits = {
 
 function allowedFields(role) {
   return Object.keys(fieldLimits).filter(key => {
-    if (["businessName", "activityCode", "premisesAddress"].includes(key)) return ["merchant", "supplier"].includes(role);
-    if (["fullName", "consumerBirthDate"].includes(key)) return ["consumer", "merchant"].includes(role);
+    if (["businessName", "premisesAddress"].includes(key)) return ["merchant", "supplier", "factory"].includes(role);
+    if (key === "activityCode") return ["merchant", "supplier"].includes(role);
+    if (key === "fullName") return true;
+    if (key === "consumerBirthDate") return ["consumer", "merchant", "supplier", "courier"].includes(role);
     if (["vehicleType", "plateLetters", "plateDigits"].includes(key)) return role === "courier";
     return true;
   });
@@ -31,11 +33,13 @@ const sectionFields = {
 function validSection(section, fields, role, now) {
   switch (section) {
     case "basics":
-      return ["consumer", "merchant"].includes(role) && Boolean(fields.fullName?.trim()) &&
-        /^\d{4}-\d{2}-\d{2}$/.test(fields.consumerBirthDate ?? "") &&
+      if (!Boolean(fields.fullName?.trim())) return false;
+      if (["sales_representative", "factory"].includes(role)) return true;
+      return /^\d{4}-\d{2}-\d{2}$/.test(fields.consumerBirthDate ?? "") &&
         isEligibleBirthDate(role === "merchant" ? "retailer" : role,
           ...fields.consumerBirthDate.split("-").map(Number), getEgyptToday(new Date(now * 1000)));
     case "business":
+      if (role === "factory") return Boolean(fields.businessName?.trim()) && Boolean(fields.premisesAddress?.trim());
       return ["merchant", "supplier"].includes(role) && Boolean(fields.businessName?.trim()) &&
         Boolean(fields.premisesAddress?.trim()) &&
         isApprovedBusinessActivity(role === "merchant" ? "retailer" : role, fields.activityCode);
@@ -43,7 +47,7 @@ function validSection(section, fields, role, now) {
       return role === "courier" && ["rider", "car", "truck", "bicycle"].includes(fields.vehicleType) &&
         validatePlate(fields.plateLetters ?? "", fields.plateDigits ?? "", fields.vehicleType);
     case "location": {
-      if (!["consumer", "merchant", "supplier", "courier"].includes(role) ||
+      if (!["consumer", "merchant", "supplier", "courier", "sales_representative", "factory"].includes(role) ||
           !districts.get(fields.governorateCode)?.has(fields.districtCode) || !fields.address?.trim()) return false;
       const { locationSource, latitude, longitude, locationAccuracy, locationTimestamp } = fields;
       if (locationSource === "manual") return !latitude && !longitude && !locationAccuracy && !locationTimestamp;
@@ -66,7 +70,8 @@ function validSection(section, fields, role, now) {
 
 export async function registrationDraft(db, proof, method, input, now) {
   const { verified_subject: subject, verified_email: email, registration_role: role } = proof;
-  if (!role || proof.subscriber_id) return null;
+  if (!role) return null;
+  if (proof.subscriber_id && method !== "GET") return { error: "registration_complete" };
   const args = [subject, email.toLowerCase(), role];
   const row = await db.prepare(`
       SELECT fields, step, revision FROM subscriber_registration_draft
@@ -86,7 +91,8 @@ export async function registrationDraft(db, proof, method, input, now) {
   }
 
   if (input?.scope !== proof.draftScope) return { error: "draft_conflict" };
-  const maximumStep = ["merchant", "supplier", "courier"].includes(role) ? 7 : 5;
+  const maximumStep = ["merchant", "supplier"].includes(role) ? 7 :
+    ["courier", "factory"].includes(role) ? 6 : 5;
   if (!input || !Number.isSafeInteger(input.revision) || input.revision < 0 ||
       !Number.isInteger(input.step) || input.step < 1 || input.step > maximumStep ||
       !input.fields || typeof input.fields !== "object" || Array.isArray(input.fields)) return { error: "invalid_draft" };
@@ -96,6 +102,12 @@ export async function registrationDraft(db, proof, method, input, now) {
     if (!allowed.includes(key) || typeof value !== "string" || value.length > fieldLimits[key]) return { error: "invalid_draft" };
     if (key === "draftPhone" && !/^[0-9]{0,10}$/.test(value)) return { error: "invalid_draft" };
     fields[key] = value;
+  }
+  // Keep legacy draft data that the simplified flow no longer collects.
+  // Clients cannot add or change this field for roles where it is not accepted.
+  if (!allowed.includes("consumerBirthDate") && previousFields.consumerBirthDate &&
+      !Object.hasOwn(input.fields, "consumerBirthDate")) {
+    fields.consumerBirthDate = previousFields.consumerBirthDate;
   }
   for (const section of Object.keys(confirmations)) {
     if (sectionFields[section]?.some(key => (previousFields[key] ?? "") !== (fields[key] ?? ""))) {
