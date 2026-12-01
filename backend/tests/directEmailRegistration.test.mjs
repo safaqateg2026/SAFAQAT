@@ -4,6 +4,7 @@ import { handleDirectEmailRegistration } from "../directEmailRegistration.mjs";
 import { handleGooglePhoneAuthorization } from "../googlePhoneAuthorization.mjs";
 import { databaseForTest } from "./sqliteAdapter.mjs";
 import { createApprovedDistricts } from "../registrationCatalogs.mjs";
+import activities from "../../shared/businessActivities.json" with { type: "json" };
 
 const origin = "https://safaqat-testing.pages.dev";
 const now = 2082758400;
@@ -80,6 +81,85 @@ test("direct email OTP verifies each of the six subscriber roles", async t => {
     assert.deepEqual({ role: flow.draft_role, email: flow.verified_email, method: flow.auth_method },
       { role, email, method: "email" });
   }
+});
+
+test("passwordless email, phone authorization, and registration complete for all six roles in isolated data", async t => {
+  const { env, sent, sql, call: emailCall } = await setup(t);
+  const [governorateCode, districts] = createApprovedDistricts().entries().next().value;
+  const [districtCode] = districts;
+  const roles = ["consumer", "merchant", "supplier", "courier", "sales_representative", "factory"];
+  const required = {
+    consumer: ["basics", "location"],
+    merchant: ["basics", "business", "location"],
+    supplier: ["basics", "business", "location"],
+    courier: ["basics", "vehicle", "location"],
+    sales_representative: ["basics", "location"],
+    factory: ["basics", "business", "location"],
+  };
+
+  for (const [index, role] of roles.entries()) {
+    const email = `isolated-${role}@example.test`;
+    const phone = `+20101234567${index}`;
+    const emailStart = await emailCall("start", { email, role });
+    assert.equal(emailStart.status, 200, `${role}: email OTP start`);
+    const emailChallenge = await emailStart.json();
+    assert.equal(emailChallenge.expiresAt, now + 120, `${role}: 120-second email OTP`);
+    const cookie = cookieFrom(emailStart);
+    assert.equal((await emailCall("confirm", { id: emailChallenge.id, code: sent.at(-1).code }, cookie)).status, 200,
+      `${role}: email OTP confirmation`);
+
+    const phoneMessages = [];
+    const phoneCall = (action, body) => handleGooglePhoneAuthorization(new Request(
+      origin + (action === "complete" ? "/api/registration/complete" : "/api/auth/google/phone/" + action), {
+        method: body === undefined ? "GET" : "POST",
+        headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
+        ...(body && { body: JSON.stringify(body) }),
+      }), env, { clock: () => now, sendEmail: async (_settings, message) => { phoneMessages.push(message); return true; } });
+    const phoneStart = await phoneCall("start", { phone });
+    assert.equal(phoneStart.status, 200, `${role}: phone OTP start`);
+    assert.equal((await phoneStart.json()).challenge.expiresIn, 120, `${role}: 120-second phone OTP`);
+    assert.equal((await phoneCall("confirm", { id: phoneMessages[0].id, code: phoneMessages[0].code })).status, 200,
+      `${role}: phone OTP confirmation`);
+
+    let draft = await (await phoneCall("draft")).json();
+    let fields = {
+      fullName: `Isolated ${role}`,
+      ...(["consumer", "merchant", "supplier", "courier"].includes(role) ? { consumerBirthDate: "1980-04-10" } : {}),
+      governorateCode, districtCode, address: `Manual address ${role}`, locationSource: "manual",
+    };
+    const confirm = async (section, updates = {}) => {
+      fields = { ...fields, ...updates };
+      const response = await phoneCall("draft", { scope: draft.scope, revision: draft.revision,
+        step: 4, fields, confirm: section });
+      assert.equal(response.status, 200, `${role}: ${section} confirmation`);
+      draft = { ...draft, ...await response.json() };
+    };
+    await confirm("basics");
+    if (role === "merchant" || role === "supplier" || role === "factory") {
+      const activityCode = role === "merchant" ? activities.retailer[0].id : role === "supplier" ? activities.supplier[0].id : undefined;
+      await confirm("business", { businessName: `Business ${role}`, premisesAddress: `Premises ${role}`,
+        ...(activityCode ? { activityCode } : {}) });
+    }
+    if (role === "courier") await confirm("vehicle", { vehicleType: "bicycle" });
+    await confirm("location");
+    const restoredDraft = await (await phoneCall("draft")).json();
+    for (const section of required[role]) assert.ok(restoredDraft.confirmations.includes(section), `${role}: restored ${section} seal`);
+
+    const policyReceipt = await (await phoneCall("complete")).json();
+    const completed = await phoneCall("complete", { accepted: true, revision: restoredDraft.revision,
+      policyVersions: policyReceipt.policyVersions });
+    assert.equal(completed.status, 201, `${role}: final registration`);
+    const result = await completed.json();
+    assert.equal(result.submission.state, "active", `${role}: immediate basic activation`);
+    assert.match(result.submission.membershipNumber, /^SFQ-[0-9A-F]{16}$/, `${role}: permanent membership`);
+    const identity = sql.prepare("SELECT email, verified_at FROM subscriber_email_identity WHERE subscriber_id = ?")
+      .get(result.submission.subscriberId);
+    assert.deepEqual({ email: identity.email, verifiedAt: identity.verified_at }, { email, verifiedAt: now });
+    assert.equal(sql.prepare("SELECT state FROM subscriber WHERE email = ?").get(email).state, "active");
+  }
+
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber WHERE email LIKE 'isolated-%@example.test' AND state='active'").get().count, 6);
+  assert.deepEqual(sql.prepare("PRAGMA foreign_key_check").all(), []);
 });
 
 test("registration fails closed unless policy, SMTP, and direct enrollment gates are enabled", async t => {

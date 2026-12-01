@@ -218,11 +218,22 @@ async function startBootstrap(env, body, now, delivery) {
     return json(200, { accepted: true });
   }
   const digestEmail = await hmac(env.PHONE_EMAIL_CODE_HMAC_SECRET, ["owner-bootstrap", OWNER_EMAIL]);
-  if (!await reserveAuthAttempt(env.DB, { action: "challenge_issue", subjectDigest: digestEmail, now, windowSeconds: 3600, limit: 3 })) {
-    return json(200, { accepted: true });
+  const previous = await env.DB.prepare(`SELECT created_at, expires_at, claimed_at, consumed_at
+    FROM administrator_owner_bootstrap WHERE id = '000000'`).bind().first();
+  if (previous?.claimed_at !== null && previous?.claimed_at !== undefined) {
+    return json(409, { error: "owner_setup_in_progress", deliveryStatus: "setup_in_progress" });
+  }
+  if (previous && now < previous.created_at + 60) {
+    return json(429, { error: "owner_setup_cooldown", deliveryStatus: "cooldown",
+      retryAfterSeconds: previous.created_at + 60 - now });
+  }
+  if (!await reserveAuthAttempt(env.DB, { action: "challenge_issue", subjectDigest: digestEmail, now, windowSeconds: 3600, limit: 5 })) {
+    return json(429, { error: "owner_setup_rate_limited", deliveryStatus: "rate_limited",
+      retryAfterSeconds: 3600 - (now % 3600) });
   }
   const token = randomHex();
   const tokenDigest = await digest(token);
+  const deliveryId = randomHex(16);
   const saved = await env.DB.prepare(`INSERT INTO administrator_owner_bootstrap
       (id, email, membership_number, token_digest, created_at, expires_at)
     SELECT '000000', ?1, '000000', ?2, ?3, ?4
@@ -230,17 +241,34 @@ async function startBootstrap(env, body, now, delivery) {
     ON CONFLICT(id) DO UPDATE SET email = excluded.email, membership_number = excluded.membership_number,
       token_digest = excluded.token_digest, created_at = excluded.created_at, expires_at = excluded.expires_at,
       claimed_at = NULL, mfa_secret_ciphertext = NULL, mfa_secret_iv = NULL, mfa_secret_salt = NULL, consumed_at = NULL
-    WHERE administrator_owner_bootstrap.expires_at <= ?3 OR administrator_owner_bootstrap.consumed_at IS NOT NULL
+    WHERE administrator_owner_bootstrap.created_at <= ?3 - 60
+      AND administrator_owner_bootstrap.claimed_at IS NULL
     RETURNING id`).bind(OWNER_EMAIL, tokenDigest, now, now + bootstrapLifetime).first();
-  if (!saved) return json(200, { accepted: true });
+  if (!saved) {
+    const latest = await env.DB.prepare("SELECT created_at, claimed_at FROM administrator_owner_bootstrap WHERE id = '000000'").bind().first();
+    if (latest?.claimed_at !== null && latest?.claimed_at !== undefined) {
+      return json(409, { error: "owner_setup_in_progress", deliveryStatus: "setup_in_progress" });
+    }
+    return json(429, { error: "owner_setup_cooldown", deliveryStatus: "cooldown",
+      retryAfterSeconds: Math.max(1, (latest?.created_at ?? now) + 60 - now) });
+  }
+  await env.DB.prepare(`INSERT INTO administrator_owner_bootstrap_delivery_attempt
+    (delivery_id, bootstrap_id, requested_at, outcome) VALUES (?1, '000000', ?2, 'pending')`)
+    .bind(deliveryId, now).run();
   let sent = false;
   try { sent = await sendBootstrapMessage(env, token, delivery); } catch { sent = false; }
   if (!sent) {
     await env.DB.prepare("UPDATE administrator_owner_bootstrap SET token_digest = NULL, consumed_at = ?1 WHERE id = '000000' AND token_digest = ?2")
       .bind(now, tokenDigest).run();
-    return json(502, { error: "owner_setup_delivery_failed" });
+    await env.DB.prepare(`UPDATE administrator_owner_bootstrap_delivery_attempt
+      SET outcome = 'failed', failure_stage = 'smtp_delivery', completed_at = ?1 WHERE delivery_id = ?2`)
+      .bind(now, deliveryId).run();
+    return json(502, { error: "owner_setup_delivery_failed", deliveryStatus: "failed", retryAfterSeconds: 60 });
   }
-  return json(200, { accepted: true });
+  await env.DB.prepare(`UPDATE administrator_owner_bootstrap_delivery_attempt
+    SET outcome = 'smtp_accepted', completed_at = ?1 WHERE delivery_id = ?2`)
+    .bind(now, deliveryId).run();
+  return json(200, { accepted: true, deliveryStatus: "smtp_accepted", retryAfterSeconds: 60 });
 }
 
 async function prepareBootstrap(env, body, now) {
