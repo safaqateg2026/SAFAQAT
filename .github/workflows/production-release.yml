@@ -61,9 +61,50 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
           SAFAQAT_PAGES_EXPORT: "1"
         run: npm run build -- --webpack
-      - name: Place production bindings at Wrangler's standard config path
+      - name: Verify project-managed production gates
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+          url = f"https://api.cloudflare.com/client/v4/accounts/{account}/pages/projects/safaqat"
+          request = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              payload = json.load(response)
+          if not payload.get("success"):
+              raise SystemExit("Cloudflare project settings could not be verified")
+          env_vars = payload["result"]["deployment_configs"]["production"].get("env_vars", {})
+          required = {
+              "APP_ORIGIN": "https://safaqat-59e.pages.dev",
+              "GOOGLE_AUTH_ENABLED": "false",
+              "GOOGLE_PENDING_ENROLLMENT_ENABLED": "false",
+              "GOOGLE_REGISTRATION_REQUIRED": "true",
+              "GOOGLE_ENROLLMENT_RESTART_ENABLED": "false",
+              "ACCOUNTS_ENABLED": "false",
+              "PENDING_REGISTRATION_ENABLED": "false",
+              "WHATSAPP_WEBHOOK_ENABLED": "false",
+              "DELIVERY_ENABLED": "false",
+              "MEMBERSHIP_READ_ENABLED": "false",
+          }
+          missing = []
+          for name, expected in required.items():
+              item = env_vars.get(name)
+              actual = item.get("value") if isinstance(item, dict) else item
+              if actual != expected:
+                  missing.append(name)
+          if missing:
+              raise SystemExit("Production binding verification failed for: " + ", ".join(missing))
+          print("Production origin and registration/service gates verified.")
+          PY
+      - name: Place production resource bindings at Wrangler's standard config path
         working-directory: app
-        run: cp wrangler.production.toml wrangler.toml
+        run: |
+          cp wrangler.production.toml wrangler.toml
+          sed -i '/^\[vars\]/,$d' wrangler.toml
       - name: Deploy to the official production Pages branch
         working-directory: app
         env:
