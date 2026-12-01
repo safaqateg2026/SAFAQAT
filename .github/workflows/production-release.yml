@@ -34,6 +34,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
+      - name: Verify recovered landing artwork and approved layout
+        run: node scripts/check-landing-artwork.mjs
       - name: Install locked dependencies
         run: npm ci --prefix app
       - name: TypeScript
@@ -118,6 +120,11 @@ jobs:
         working-directory: app
         run: |
           cp wrangler.production.toml wrangler.toml
+      - name: Apply additive owner delivery tracking migration
+        working-directory: app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx --yes wrangler@4.168.0 d1 migrations apply safaqat-production --remote
       - name: Deploy to the official production Pages branch
         working-directory: app
         env:
