@@ -27,6 +27,13 @@ export default function OwnerBootstrapPage() {
   const [challengeId, setChallengeId] = useState("");
   const [smtpAvailable, setSmtpAvailable] = useState(false);
   const [message, setMessage] = useState("");
+  const [retryAfterSeconds, setRetryAfterSeconds] = useState(0);
+
+  useEffect(() => {
+    if (retryAfterSeconds <= 0) return;
+    const timer = window.setTimeout(() => setRetryAfterSeconds(value => Math.max(0, value - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [retryAfterSeconds]);
 
   useEffect(() => {
     let alive = true;
@@ -58,8 +65,24 @@ export default function OwnerBootstrapPage() {
     event.preventDefault();
     setView("loading");
     const result = await post("/api/owner/bootstrap/start", { email: ownerEmail, membershipNumber: "000000" }).catch(() => null);
-    if (result?.ok) setView("sent");
-    else { setView("error"); setMessage("The secure setup email could not be sent. Try again later. · تعذر إرسال رسالة الإعداد الآمن. حاول لاحقًا."); }
+    if (typeof result?.data.retryAfterSeconds === "number") setRetryAfterSeconds(result.data.retryAfterSeconds);
+    if (result?.ok && result.data.deliveryStatus === "smtp_accepted") {
+      setView("sent");
+      setMessage("The mail server accepted the secure setup email. Check the official mailbox. · قبل خادم البريد رسالة الإعداد الآمن. تحقق من البريد الرسمي.");
+    } else if (result?.data.deliveryStatus === "cooldown" || result?.data.deliveryStatus === "rate_limited") {
+      setView("error");
+      setMessage(result.data.deliveryStatus === "cooldown"
+        ? "A delivery was just requested. Retry when the countdown ends. · طُلب الإرسال للتو. أعد المحاولة عند انتهاء العد التنازلي."
+        : "The hourly delivery limit was reached. Retry when the countdown ends. · تم بلوغ حد الإرسال بالساعة. أعد المحاولة عند انتهاء العد التنازلي.");
+    } else if (result?.data.deliveryStatus === "setup_in_progress") {
+      setView("error");
+      setMessage("Owner setup is already in progress. Use the latest secure link. · إعداد المالك جارٍ بالفعل. استخدم أحدث رابط آمن.");
+    } else {
+      setView("error");
+      setMessage(result?.data.deliveryStatus === "failed"
+        ? "SMTP did not accept the setup email. No valid setup link was created. Retry after the countdown. · لم يقبل SMTP رسالة الإعداد. لم يُنشأ رابط صالح. أعد المحاولة بعد انتهاء العد التنازلي."
+        : "The secure setup request could not be completed. Try again later. · تعذر إكمال طلب الإعداد الآمن. حاول لاحقًا.");
+    }
   }
 
   async function completeBootstrap(event: FormEvent<HTMLFormElement>) {
@@ -156,13 +179,22 @@ export default function OwnerBootstrapPage() {
         <p>Reserved membership number: <strong>000000</strong></p>
       </header>
 
-      {view === "start" && <div style={{ display: "grid", gap: 14 }}>
+      {(view === "start" || view === "error") && <div style={{ display: "grid", gap: 14 }}>
         <p>Public subscriber registration stays closed. · يظل تسجيل المشتركين العام مغلقًا.</p>
-        <form onSubmit={startBootstrap}><button style={buttonStyle} type="submit">Start one-time secure setup · بدء الإعداد الآمن لمرة واحدة</button></form>
+        {view === "error" && <p role="alert">{message}</p>}
+        <form onSubmit={startBootstrap}><button style={{ ...buttonStyle, opacity: retryAfterSeconds > 0 ? 0.65 : 1 }} type="submit" disabled={retryAfterSeconds > 0}>
+          {retryAfterSeconds > 0 ? `Retry in ${retryAfterSeconds}s · أعد المحاولة خلال ${retryAfterSeconds}ث` : "Start one-time secure setup · بدء الإعداد الآمن لمرة واحدة"}
+        </button></form>
         <form onSubmit={startLogin}><button style={{ ...buttonStyle, background: "transparent", color: "#e9c46a", border: "1px solid #e9c46a" }} type="submit">Owner sign in · دخول المالك</button></form>
       </div>}
 
-      {view === "sent" && <p>Check the official mailbox for a one-time setup link. It expires in 10 minutes. · تحقق من البريد الرسمي لاستلام رابط إعداد لمرة واحدة، تنتهي صلاحيته خلال 10 دقائق.</p>}
+      {view === "sent" && <div style={{ display: "grid", gap: 14 }}>
+        <p role="status" aria-live="polite">{message}</p>
+        <p>The one-time link expires in 10 minutes. · تنتهي صلاحية الرابط لمرة واحدة خلال 10 دقائق.</p>
+        <form onSubmit={startBootstrap}><button style={{ ...buttonStyle, opacity: retryAfterSeconds > 0 ? 0.65 : 1 }} type="submit" disabled={retryAfterSeconds > 0}>
+          {retryAfterSeconds > 0 ? `Resend in ${retryAfterSeconds}s · أعد الإرسال خلال ${retryAfterSeconds}ث` : "Resend setup email · إعادة إرسال رسالة الإعداد"}
+        </button></form>
+      </div>}
 
       {view === "link" && <div style={{ display: "grid", gap: 14 }}>
         <p>The one-time link is ready. Continue only if you requested owner setup. · الرابط لمرة واحدة جاهز. تابع فقط إذا طلبت إعداد حساب المالك.</p>
@@ -193,8 +225,7 @@ export default function OwnerBootstrapPage() {
       </div>}
 
       {(view === "loading" || view === "preparing") && <p role="status">Working securely… · جارٍ التنفيذ الآمن…</p>}
-      {view === "error" && <p role="alert">{message}</p>}
-      {message && view !== "error" && <p role="status" aria-live="polite">{message}</p>}
+      {message && view !== "error" && view !== "sent" && <p role="status" aria-live="polite">{message}</p>}
     </section>
   </main>;
 }

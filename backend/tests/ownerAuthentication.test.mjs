@@ -116,6 +116,54 @@ test("owner bootstrap link expires after ten minutes and wrong membership number
   assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM administrator_owner").get().count, 0);
 });
 
+test("owner bootstrap tracks SMTP outcomes, enforces 60-second cooldown, and caps delivery at five hourly requests", async t => {
+  const { database, sql } = databaseForTest(t);
+  let now = startNow;
+  const sent = [];
+  const env = { ...baseEnv, DB: database };
+  let shouldSend = false;
+  const call = () => handleOwnerAuthentication(request("/api/owner/bootstrap/start", {
+    email: OWNER_EMAIL, membershipNumber: "000000",
+  }), env, {
+    clock: () => now,
+    bootstrapDelivery: async (_env, message) => { sent.push(message); return shouldSend; },
+  });
+
+  const failed = await call();
+  assert.equal(failed.status, 502);
+  assert.deepEqual(await failed.json(), {
+    error: "owner_setup_delivery_failed", deliveryStatus: "failed", retryAfterSeconds: 60,
+  });
+  assert.deepEqual(sql.prepare("SELECT outcome, failure_stage FROM administrator_owner_bootstrap_delivery_attempt").all().map(row => ({
+    outcome: row.outcome, failure_stage: row.failure_stage,
+  })), [
+    { outcome: "failed", failure_stage: "smtp_delivery" },
+  ]);
+
+  now += 30;
+  const cooldown = await call();
+  assert.equal(cooldown.status, 429);
+  assert.equal((await cooldown.json()).retryAfterSeconds, 30);
+  assert.equal(sent.length, 1);
+
+  shouldSend = true;
+  for (let requestNumber = 1; requestNumber < 5; requestNumber += 1) {
+    now += 30;
+    const response = await call();
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).deliveryStatus, "smtp_accepted");
+    now += 60;
+  }
+  const limited = await call();
+  assert.equal(limited.status, 429);
+  const limitedBody = await limited.json();
+  assert.equal(limitedBody.deliveryStatus, "rate_limited");
+  assert.equal(limitedBody.retryAfterSeconds, 3600 - (now % 3600));
+  assert.equal(sent.length, 5);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM administrator_owner_bootstrap_delivery_attempt WHERE outcome='smtp_accepted'").get().count, 4);
+  assert.equal(sql.prepare("SELECT attempts FROM subscriber_auth_rate_limit WHERE action='challenge_issue'").get().attempts, 5);
+});
+
 test("owner sign-in requires 120-second email OTP plus non-replayed TOTP", async t => {
   const flow = await provision(t);
   const setupCode = await calculateTotp(flow.setup.secret, Math.floor(startNow / 30));

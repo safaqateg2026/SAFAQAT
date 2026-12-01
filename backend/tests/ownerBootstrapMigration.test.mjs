@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
-test("0032 adds owner-only provisioning tables without changing subscriber data or relationships", t => {
+test("0032 and 0033 preserve subscribers and add owner delivery outcome tracking", t => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec("PRAGMA foreign_keys=ON");
@@ -29,6 +29,7 @@ test("0032 adds owner-only provisioning tables without changing subscriber data 
     foreignKeys: db.prepare("PRAGMA foreign_key_list(subscriber_email_identity)").all(),
   };
   db.exec(readFileSync(new URL("0032_owner_bootstrap.sql", migrations), "utf8"));
+  db.exec(readFileSync(new URL("0033_owner_bootstrap_delivery_attempts.sql", migrations), "utf8"));
   assert.deepEqual(db.prepare("SELECT * FROM subscriber WHERE id='existing-consumer'").get(), before.subscriber);
   assert.deepEqual(db.prepare("SELECT * FROM subscriber_membership_identity WHERE subscriber_id='existing-consumer'").get(), before.membership);
   assert.deepEqual(db.prepare("SELECT * FROM subscriber_registered_role WHERE subscriber_id='existing-consumer'").get(), before.role);
@@ -36,4 +37,17 @@ test("0032 adds owner-only provisioning tables without changing subscriber data 
   assert.deepEqual(db.prepare("PRAGMA foreign_key_list(subscriber_email_identity)").all(), before.foreignKeys);
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM administrator_owner").get().count, 0);
+  db.prepare(`INSERT INTO administrator_owner_bootstrap_delivery_attempt
+    (delivery_id, bootstrap_id, requested_at, completed_at, outcome, failure_stage)
+    VALUES ('${"a".repeat(32)}', '000000', 200, 201, 'failed', 'smtp_delivery')`).run();
+  db.prepare(`INSERT INTO administrator_owner_bootstrap_delivery_attempt
+    (delivery_id, bootstrap_id, requested_at, completed_at, outcome)
+    VALUES ('${"b".repeat(32)}', '000000', 300, 301, 'smtp_accepted')`).run();
+  assert.deepEqual(db.prepare("SELECT outcome, failure_stage FROM administrator_owner_bootstrap_delivery_attempt ORDER BY requested_at").all().map(row => ({
+    outcome: row.outcome, failure_stage: row.failure_stage,
+  })), [
+    { outcome: "failed", failure_stage: "smtp_delivery" },
+    { outcome: "smtp_accepted", failure_stage: null },
+  ]);
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
 });
