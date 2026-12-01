@@ -1,0 +1,77 @@
+name: SAFAQAT production release
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: Type DEPLOY to release develop to the production Pages project
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safaqat-production-pages-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/develop' && inputs.confirm_production == 'DEPLOY'
+    name: Validate and deploy develop
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CI: "1"
+      WRANGLER_SEND_METRICS: "false"
+      CLOUDFLARE_ACCOUNT_ID: "359d2e7caf90f2152428bc85f743032a"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --prefix app
+      - name: TypeScript
+        working-directory: app
+        env:
+          NODE_OPTIONS: --max-old-space-size=512
+        run: ./node_modules/.bin/tsc --noEmit --pretty false
+      - name: ESLint
+        working-directory: app
+        env:
+          NODE_OPTIONS: --max-old-space-size=512
+        run: npm run lint -- --no-cache
+      - name: Affected backend tests
+        env:
+          NODE_OPTIONS: --max-old-space-size=256
+        run: |
+          node backend/tests/gmailSmtp.test.mjs
+          node backend/tests/directEmailRegistration.test.mjs
+          node backend/tests/googlePhoneAuthorization.test.mjs
+          node backend/tests/pagesBridge.test.mjs
+      - name: Cloudflare Pages static export
+        working-directory: app
+        env:
+          NODE_OPTIONS: --max-old-space-size=768
+          NEXT_TELEMETRY_DISABLED: "1"
+          SAFAQAT_PAGES_EXPORT: "1"
+        run: npm run build -- --webpack
+      - name: Deploy to the official production Pages branch
+        working-directory: app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: >-
+          npx --yes wrangler@4.168.0 pages deploy ./out
+          --project-name safaqat
+          --branch production
+          --config ./wrangler.production.toml
+          --commit-hash "$GITHUB_SHA"
+      - name: Verify canonical production response
+        run: |
+          status=$(curl --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 5 -o /dev/null -w '%{http_code}' https://safaqat-59e.pages.dev/)
+          test "$status" = "200"
