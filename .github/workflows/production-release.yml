@@ -59,6 +59,7 @@ jobs:
           node backend/tests/ownerAuthentication.test.mjs
           node backend/tests/ownerAdministrationApi.test.mjs
           node backend/tests/ownerBootstrapMigration.test.mjs
+          node backend/tests/ownerDashboardInventory.test.mjs
       - name: Cloudflare Pages static export
         working-directory: app
         env:
