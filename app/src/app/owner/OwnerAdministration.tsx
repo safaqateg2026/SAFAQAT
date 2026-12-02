@@ -1,11 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useState } from "react";
 import "./owner-administration.css";
 
 type Section = "subscribers" | "permissions" | "statistics" | "security" | "settings" | "catalog" | "storage" | "infrastructure" | "memberships";
 type ModuleStatus = "available" | "development" | "locked";
-type OwnerTool = { id: string; title: string; english: string; icon: string; status: ModuleStatus; section?: Section; detail?: string };
+type OwnerTool = { id: string; title: string; english: string; icon: string; status: ModuleStatus; section?: Section; detail?: string; children?: OwnerTool[] };
 type OwnerModule = { id: string; title: string; english: string; icon: string; status: ModuleStatus; section?: Section; detail?: string; tools: OwnerTool[] };
 type TestSubscriber = { id: string; role: string; displayName: string; state: "active" | "suspended"; createdAt: number; updatedAt: number };
 type Company = { id: string; name: string; state: "draft" | "archived"; createdAt: number; updatedAt: number };
@@ -15,8 +15,11 @@ type Catalog = { companies: Company[]; categories: Category[]; products: Product
 type Grant = { permission: string; label: string; granted: boolean };
 type ApiData = Record<string, unknown>;
 
-const tool = (id: string, title: string, english: string, icon: string, status: ModuleStatus, section?: Section, detail?: string): OwnerTool => ({ id, title, english, icon, status, section, detail });
+const tool = (id: string, title: string, english: string, icon: string, status: ModuleStatus, section?: Section, detail?: string, children?: OwnerTool[]): OwnerTool => ({ id, title, english, icon, status, section, detail, children });
 const moduleItem = (id: string, title: string, english: string, icon: string, status: ModuleStatus, tools: OwnerTool[], section?: Section, detail?: string): OwnerModule => ({ id, title, english, icon, status, tools, section, detail });
+function toolMatches(item: OwnerTool, query: string): boolean {
+  return `${item.title} ${item.english}`.toLocaleLowerCase().includes(query) || Boolean(item.children?.some(child => toolMatches(child, query)));
+}
 const modules: OwnerModule[] = [
   moduleItem("dashboard", "لوحة المعلومات", "Dashboard", "⌂", "available", [
     tool("dashboard-overview", "ملخص النظام", "System overview", "▦", "available", "statistics"),
@@ -141,6 +144,28 @@ const modules: OwnerModule[] = [
     tool("security-sessions", "الجلسات وإدارتها", "Sessions", "♙", "available", "security"),
     tool("security-session-revoke", "إبطال الجلسات الأخرى", "Revoke other sessions", "⊘", "available", "security"),
     tool("security-access-events", "أحداث الوصول", "Access events", "⌕", "available", "security"),
+    tool("security-cyber-defense-center", "مركز الدفاع السيبراني", "Cyber Defense Center", "⛨", "development", undefined,
+      "قائمة أدوات أمنية مخططة. الأدوات غير المنفذة معطلة ولا تعرض قياسات أو نتائج غير متحققة.", [
+        tool("cyber-asvs-control-map", "خريطة ضوابط OWASP ASVS 5.0 L2", "ASVS 5.0 L2 control map", "▤", "development"),
+        tool("cyber-csp-headers", "سياسة المحتوى وترويسات الأمان", "CSP and security headers", "⌑", "development"),
+        tool("cyber-identity-mfa", "مراجعة MFA واسترداد الحساب", "MFA and account recovery", "⚿", "development"),
+        tool("cyber-session-controls", "إدارة الجلسات", "Session controls", "♙", "available", "security"),
+        tool("cyber-api-validation", "تحقق API وحدود الطلبات", "API validation and limits", "✓", "development"),
+        tool("cyber-abuse-protection", "مقاومة الإساءة وإعادة التشغيل", "Abuse and replay protection", "⊘", "development"),
+        tool("cyber-dependency-scan", "فحص الاعتماديات وSBOM", "Dependency scan and SBOM", "▦", "development"),
+        tool("cyber-secret-scan", "فحص الأسرار", "Secret scanning", "◉", "development"),
+        tool("cyber-source-scan", "فحص الشيفرة والبنية", "Source and configuration scans", "⌕", "development"),
+        tool("cyber-release-integrity", "سلامة CI/CD وموافقات الإصدار", "CI/CD and release approvals", "✓", "development"),
+        tool("cyber-database-isolation", "عزل قواعد البيانات والتشفير", "Database isolation and encryption", "▤", "development"),
+        tool("cyber-recovery-validation", "اختبار النسخ والاستعادة", "Backup and recovery verification", "↶", "development"),
+        tool("cyber-audit-integrity", "سلامة سجل التدقيق", "Tamper-resistant audit logs", "◷", "development"),
+        tool("cyber-financial-integrity", "نزاهة العمليات المالية وIdempotency", "Financial integrity and idempotency", "¤", "locked", undefined, "مقفل ما دامت الخدمات المالية غير مفعلة؛ لا توجد معاملات في هذه الوحدة."),
+        tool("cyber-pos-consent-support", "موافقة الدعم عن بُعد لنقاط البيع", "POS remote-support consent", "⌖", "locked", undefined, "مقفل حتى تنفيذ موافقة صريحة مؤقتة قابلة للإلغاء وتسجيل كامل للجلسة."),
+        tool("cyber-security-monitoring", "مراقبة وتنبيهات أمنية موثقة", "Security monitoring and alerts", "◴", "development"),
+        tool("cyber-incident-response", "الاستجابة للحوادث", "Incident response", "⚑", "development"),
+        tool("cyber-regression-tests", "اختبارات الأمان الإلزامية", "Mandatory security regression tests", "✓", "development"),
+        tool("cyber-security-events", "سجل أحداث الأمان الحالي", "Current security events", "◷", "available", "security"),
+      ]),
   ], "security"),
   moduleItem("infrastructure", "البنية التحتية", "Infrastructure", "▦", "available", [
     tool("infrastructure-runtime", "حالة الخدمات", "Runtime status", "◉", "available", "infrastructure"),
@@ -242,7 +267,11 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
     setNotice("");
     setActiveModuleId(module.id);
     setActiveToolId(item.id);
-    if (item.status === "available" && item.section) {
+    if (item.children?.length) {
+      setSection(null);
+      setData(null);
+      setLoading(false);
+    } else if (item.status === "available" && item.section) {
       void load(item.section, module.id);
     } else {
       setSection(null);
@@ -326,7 +355,27 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
   const normalizedSearch = moduleSearch.trim().toLocaleLowerCase();
   const filteredModules = modules.filter(item => !normalizedSearch ||
     `${item.title} ${item.english}`.toLocaleLowerCase().includes(normalizedSearch) ||
-    item.tools.some(child => `${child.title} ${child.english}`.toLocaleLowerCase().includes(normalizedSearch)));
+    item.tools.some(child => toolMatches(child, normalizedSearch)));
+
+  function renderToolButton(module: OwnerModule, child: OwnerTool, depth = 0): ReactNode {
+    const labelMatches = !normalizedSearch || `${child.title} ${child.english}`.toLocaleLowerCase().includes(normalizedSearch);
+    const expanded = Boolean(child.children?.length && (activeToolId === child.id || normalizedSearch));
+    const visibleChildren = child.children?.filter(grandchild => !normalizedSearch || labelMatches || toolMatches(grandchild, normalizedSearch)) ?? [];
+    return <div className="owner-admin-tool-group" key={child.id}>
+      <button id={`owner-tool-${child.id}`} type="button" aria-current={activeToolId === child.id ? "page" : undefined}
+        aria-expanded={child.children?.length ? expanded : undefined} aria-controls={child.children?.length ? `owner-tools-${child.id}` : undefined}
+        className={`owner-admin-tool-button ${activeToolId === child.id ? "selected" : ""} ${child.status}`}
+        disabled={loading || (child.status !== "available" && !child.children?.length)}
+        onClick={() => selectTool(module, child)}>
+        <span className="owner-admin-tool-icon" aria-hidden="true">{child.icon}</span>
+        <span className="owner-admin-tool-label"><strong>{child.title}</strong><small lang="en" dir="ltr">{child.english}</small></span>
+        <span className={`owner-admin-module-status ${child.status}`}>{statusLabels[child.status]}</span>
+      </button>
+      {expanded && <div id={`owner-tools-${child.id}`} className={`owner-admin-tool-list nested depth-${depth + 1}`} aria-label={`أدوات ${child.title}`}>
+        {visibleChildren.map(grandchild => renderToolButton(module, grandchild, depth + 1))}
+      </div>}
+    </div>;
+  }
 
   return <section className="owner-admin" aria-labelledby="owner-admin-title">
     <div className="owner-admin-heading">
@@ -342,8 +391,9 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
         <nav className="owner-admin-module-list" aria-label="وحدات إدارة المالك">
           {filteredModules.map(item => {
             const expanded = activeModuleId === item.id || Boolean(normalizedSearch);
-            const childTools = normalizedSearch && !`${item.title} ${item.english}`.toLocaleLowerCase().includes(normalizedSearch)
-              ? item.tools.filter(child => `${child.title} ${child.english}`.toLocaleLowerCase().includes(normalizedSearch))
+            const moduleMatches = `${item.title} ${item.english}`.toLocaleLowerCase().includes(normalizedSearch);
+            const childTools = normalizedSearch && !moduleMatches
+              ? item.tools.filter(child => toolMatches(child, normalizedSearch))
               : item.tools;
             return <div className="owner-admin-navigation-group" key={item.id}>
               <button id={`owner-module-${item.id}`} type="button" aria-current={activeModuleId === item.id ? "page" : undefined}
@@ -355,15 +405,7 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
                 <span className={`owner-admin-module-status ${item.status}`}>{statusLabels[item.status]}</span>
               </button>
               {expanded && <div id={`owner-tools-${item.id}`} className="owner-admin-tool-list" aria-label={`أدوات ${item.title}`}>
-                {childTools.map(child => <button key={child.id} id={`owner-tool-${child.id}`} type="button"
-                  aria-current={activeToolId === child.id ? "page" : undefined}
-                  className={`owner-admin-tool-button ${activeToolId === child.id ? "selected" : ""} ${child.status}`}
-                  disabled={loading || child.status !== "available"}
-                  onClick={() => selectTool(item, child)}>
-                  <span className="owner-admin-tool-icon" aria-hidden="true">{child.icon}</span>
-                  <span className="owner-admin-tool-label"><strong>{child.title}</strong><small lang="en" dir="ltr">{child.english}</small></span>
-                  <span className={`owner-admin-module-status ${child.status}`}>{statusLabels[child.status]}</span>
-                </button>)}
+                {childTools.map(child => renderToolButton(item, child))}
               </div>}
             </div>;
           })}

@@ -10,4 +10,6 @@ Maintain separation of UI, business logic, persistence, and deployment configura
 
 Performance is a permanent release requirement. Read and follow [`docs/SAFAQAT_PERFORMANCE_STANDARD.md`](docs/SAFAQAT_PERFORMANCE_STANDARD.md) for every implementation and review; measure route budgets, mobile behavior, memory use, and Core Web Vitals rather than relying on estimates.
 
+Security is a permanent release requirement. Read and follow [`docs/SAFAQAT_SECURITY_STANDARD.md`](docs/SAFAQAT_SECURITY_STANDARD.md); use OWASP ASVS 5.0 Level 2 as the application baseline, require stronger controls for privileged and financial actions, and block releases on failed security regression checks.
+
 Do not create a new repository or switch hosting vendors. Cloudflare deployment requires compatibility validation first. Summarize exactly what changed, tests run, open issues, and next approval needed.
