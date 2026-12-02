@@ -95,6 +95,32 @@ jobs:
       - name: Deploy isolated DEMO
         working-directory: app
         env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}' }
-        run: npx --yes wrangler@4.168.0 pages deploy ./out --project-name safaqat-testing --commit-hash "$GITHUB_SHA"
+        run: npx --yes wrangler@4.168.0 pages deploy ./out --project-name safaqat-testing --branch develop --commit-hash "$GITHUB_SHA"
       - name: Verify canonical DEMO owner route
-        run: test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' https://safaqat-testing.pages.dev/owner/)" = "200"
+        run: |
+          python3 - <<'PY'
+          import re, time, urllib.request
+          origin = "https://safaqat-testing.pages.dev"
+          request = urllib.request.Request(origin + "/owner/", headers={"Cache-Control": "no-cache"})
+          last_error = None
+          for _ in range(10):
+              try:
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      page = response.read()
+                  if b'data-safaqat-demo="true"' not in page or b"DEMO" not in page:
+                      raise RuntimeError("canonical owner page is missing the DEMO marker")
+                  match = re.search(rb'(/_next/static/chunks/app/owner/page-[^" ]+\.js)', page)
+                  if not match:
+                      raise RuntimeError("owner application chunk was not referenced")
+                  with urllib.request.urlopen(origin + match.group(1).decode(), timeout=20) as response:
+                      owner_chunk = response.read()
+                  if "رصد الأنماط التشغيلية".encode() not in owner_chunk:
+                      raise RuntimeError("canonical owner chunk does not contain the operational learning UI")
+                  print("Canonical DEMO owner page and operational learning bundle verified.")
+                  break
+              except Exception as error:
+                  last_error = error
+                  time.sleep(2)
+          else:
+              raise SystemExit(f"Canonical DEMO smoke check failed: {last_error}")
+          PY
