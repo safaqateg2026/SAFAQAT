@@ -243,8 +243,8 @@ function findToolTarget(id: string): { module: OwnerModule; tool: OwnerTool } | 
     }
     return undefined;
   }
-  for (const module of modules) {
-    const found = visit(module, module.tools);
+  for (const ownerModule of modules) {
+    const found = visit(ownerModule, ownerModule.tools);
     if (found) return found;
   }
   return undefined;
