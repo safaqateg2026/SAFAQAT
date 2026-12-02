@@ -5,7 +5,7 @@ import "./owner-administration.css";
 
 type Section = "subscribers" | "permissions" | "statistics" | "security" | "settings" | "catalog" | "storage" | "infrastructure" | "memberships";
 type ModuleStatus = "available" | "development" | "locked";
-type OwnerTool = { id: string; title: string; english: string; icon: string; status: ModuleStatus; section?: Section; detail?: string; children?: OwnerTool[] };
+type OwnerTool = { id: string; title: string; english: string; icon: string; status: ModuleStatus; section?: Section; detail?: string; children?: OwnerTool[]; navigationTarget?: string };
 type OwnerModule = { id: string; title: string; english: string; icon: string; status: ModuleStatus; section?: Section; detail?: string; tools: OwnerTool[] };
 type TestSubscriber = { id: string; role: string; displayName: string; state: "active" | "suspended"; createdAt: number; updatedAt: number };
 type Company = { id: string; name: string; state: "draft" | "archived"; createdAt: number; updatedAt: number };
@@ -16,6 +16,7 @@ type Grant = { permission: string; label: string; granted: boolean };
 type ApiData = Record<string, unknown>;
 
 const tool = (id: string, title: string, english: string, icon: string, status: ModuleStatus, section?: Section, detail?: string, children?: OwnerTool[]): OwnerTool => ({ id, title, english, icon, status, section, detail, children });
+const toolReference = (id: string, title: string, english: string, icon: string, status: ModuleStatus, navigationTarget: string, detail?: string): OwnerTool => ({ ...tool(id, title, english, icon, status, undefined, detail), navigationTarget });
 const moduleItem = (id: string, title: string, english: string, icon: string, status: ModuleStatus, tools: OwnerTool[], section?: Section, detail?: string): OwnerModule => ({ id, title, english, icon, status, tools, section, detail });
 function toolMatches(item: OwnerTool, query: string): boolean {
   return `${item.title} ${item.english}`.toLocaleLowerCase().includes(query) || Boolean(item.children?.some(child => toolMatches(child, query)));
@@ -24,7 +25,7 @@ const modules: OwnerModule[] = [
   moduleItem("dashboard", "لوحة المعلومات", "Dashboard", "⌂", "available", [
     tool("dashboard-overview", "ملخص النظام", "System overview", "▦", "available", "statistics"),
     tool("dashboard-activity", "النشاط الإداري", "Administrative activity", "◷", "development"),
-    tool("dashboard-capacity", "مركز الأداء", "Performance Center", "◉", "development", undefined, "سيظهر عند توافر قياسات أداء موثقة ومصدرها وفترتها الزمنية."),
+    toolReference("dashboard-capacity", "مركز الأداء", "Performance Center", "◉", "development", "infrastructure-performance-center", "إحالة إلى مركز الأداء الأساسي؛ لا توجد أداة أو قياسات مكررة."),
   ], "statistics"),
   moduleItem("subscribers", "المشتركون", "Subscribers", "♙", "available", [
     tool("subscribers-test-fixtures", "سجلات اختبار معزولة", "Isolated test records", "▧", "available", "subscribers", "بيانات اصطناعية معزولة فقط؛ لا تُعرض سجلات المشتركين الحقيقية."),
@@ -34,13 +35,13 @@ const modules: OwnerModule[] = [
   ], "subscribers", "بيانات اصطناعية معزولة فقط؛ لا تُعرض سجلات المشتركين الحقيقية."),
   moduleItem("administrators", "المديرون والصلاحيات", "Administrators and permissions", "⚿", "available", [
     tool("administrators-role-grants", "الأدوار والصلاحيات", "Roles and permissions", "⚿", "available", "permissions"),
-    tool("administrators-access-review", "مراجعة الوصول", "Access review", "✓", "available", "permissions"),
-    tool("administrators-change-history", "سجل تغييرات الصلاحيات", "Permission change history", "◷", "available", "permissions"),
+    toolReference("administrators-access-review", "مراجعة الوصول", "Access review", "✓", "available", "administrators-role-grants"),
+    toolReference("administrators-change-history", "سجل تغييرات الصلاحيات", "Permission change history", "◷", "available", "security-audit-log"),
   ], "permissions"),
   moduleItem("catalog", "كتالوج المنتجات", "Product catalog", "▤", "available", [
-    tool("catalog-companies", "الشركات", "Companies", "▦", "available", "catalog"),
-    tool("catalog-categories", "التصنيفات", "Categories", "▤", "available", "catalog"),
-    tool("catalog-products", "مسودات المنتجات", "Product drafts", "▣", "available", "catalog"),
+    toolReference("catalog-companies", "الشركات", "Companies", "▦", "available", "catalog-products"),
+    toolReference("catalog-categories", "التصنيفات", "Categories", "▤", "available", "catalog-products"),
+    tool("catalog-products", "إدارة الكتالوج", "Catalog management", "▣", "available", "catalog"),
     tool("catalog-publication", "مراجعة النشر", "Publication review", "⇧", "locked"),
   ], "catalog"),
   moduleItem("storefronts", "واجهات المتاجر", "Storefronts", "▣", "development", [
@@ -104,7 +105,7 @@ const modules: OwnerModule[] = [
   moduleItem("support", "دعم العملاء", "Customer support", "؟", "development", [
     tool("support-inbox", "صندوق الدعم", "Support inbox", "▣", "development"),
     tool("support-knowledge", "مركز المساعدة", "Help center", "؟", "development"),
-    tool("support-remote-assistance", "مساعدة عن بُعد بموافقة المستخدم", "Consent-based remote support", "⌖", "locked", undefined, "معطل حتى تنفيذ موافقة صريحة قابلة للسحب وتسجيل الجلسة؛ لا يوجد اتصال عن بُعد الآن."),
+    toolReference("support-remote-assistance", "مساعدة عن بُعد بموافقة المستخدم", "Consent-based remote support", "⌖", "locked", "pos-remote-support", "إحالة إلى الأداة الأساسية المقفلة؛ لا توجد خدمة تحكم عن بُعد."),
     tool("support-escalations", "التصعيد", "Escalations", "⇧", "development"),
   ]),
   moduleItem("analytics", "التحليلات", "Analytics", "▥", "development", [
@@ -112,6 +113,7 @@ const modules: OwnerModule[] = [
     tool("analytics-performance", "الأداء", "Performance", "◉", "development"),
     tool("analytics-geography", "التوزيع الجغرافي", "Geographic distribution", "⌖", "development"),
     tool("analytics-export", "تصدير التقارير", "Report export", "⇩", "development"),
+    tool("analytics-smart-search", "البحث الذكي", "Smart search", "⌕", "development", undefined, "قيد التخطيط؛ لن يبحث في بيانات خاصة قبل تحقق صلاحيات المصدر."),
   ]),
   moduleItem("cloud-pos", "نقاط البيع السحابية", "Cloud POS", "▣", "development", [
     tool("pos-overview", "ملخص نقاط البيع", "POS overview", "▣", "development"),
@@ -141,15 +143,15 @@ const modules: OwnerModule[] = [
   ]),
   moduleItem("security", "الأمان", "Security", "⚿", "available", [
     tool("security-audit-log", "سجل التدقيق", "Audit log", "◷", "available", "security"),
-    tool("security-sessions", "الجلسات وإدارتها", "Sessions", "♙", "available", "security"),
-    tool("security-session-revoke", "إبطال الجلسات الأخرى", "Revoke other sessions", "⊘", "available", "security"),
-    tool("security-access-events", "أحداث الوصول", "Access events", "⌕", "available", "security"),
+    toolReference("security-sessions", "الجلسات وإدارتها", "Sessions", "♙", "available", "security-audit-log"),
+    toolReference("security-session-revoke", "إبطال الجلسات الأخرى", "Revoke other sessions", "⊘", "available", "security-audit-log"),
+    toolReference("security-access-events", "أحداث الوصول", "Access events", "⌕", "available", "security-audit-log"),
     tool("security-cyber-defense-center", "مركز الدفاع السيبراني", "Cyber Defense Center", "⛨", "development", undefined,
       "قائمة أدوات أمنية مخططة. الأدوات غير المنفذة معطلة ولا تعرض قياسات أو نتائج غير متحققة.", [
         tool("cyber-asvs-control-map", "خريطة ضوابط OWASP ASVS 5.0 L2", "ASVS 5.0 L2 control map", "▤", "development"),
         tool("cyber-csp-headers", "سياسة المحتوى وترويسات الأمان", "CSP and security headers", "⌑", "development"),
         tool("cyber-identity-mfa", "مراجعة MFA واسترداد الحساب", "MFA and account recovery", "⚿", "development"),
-        tool("cyber-session-controls", "إدارة الجلسات", "Session controls", "♙", "available", "security"),
+        toolReference("cyber-session-controls", "إدارة الجلسات", "Session controls", "♙", "available", "security-audit-log"),
         tool("cyber-api-validation", "تحقق API وحدود الطلبات", "API validation and limits", "✓", "development"),
         tool("cyber-abuse-protection", "مقاومة الإساءة وإعادة التشغيل", "Abuse and replay protection", "⊘", "development"),
         tool("cyber-dependency-scan", "فحص الاعتماديات وSBOM", "Dependency scan and SBOM", "▦", "development"),
@@ -164,15 +166,45 @@ const modules: OwnerModule[] = [
         tool("cyber-security-monitoring", "مراقبة وتنبيهات أمنية موثقة", "Security monitoring and alerts", "◴", "development"),
         tool("cyber-incident-response", "الاستجابة للحوادث", "Incident response", "⚑", "development"),
         tool("cyber-regression-tests", "اختبارات الأمان الإلزامية", "Mandatory security regression tests", "✓", "development"),
-        tool("cyber-security-events", "سجل أحداث الأمان الحالي", "Current security events", "◷", "available", "security"),
+        toolReference("cyber-security-events", "سجل أحداث الأمان الحالي", "Current security events", "◷", "available", "security-audit-log"),
+        tool("cyber-privacy-controls", "ضوابط الخصوصية وتقليل البيانات", "Privacy controls and data minimization", "◈", "development"),
+        tool("cyber-fraud-prevention", "منع الاحتيال", "Fraud prevention", "⛨", "locked", undefined, "مقفل حتى اعتماد وتشغيل الخدمات التجارية وضوابط مكافحة الاحتيال."),
       ]),
   ], "security"),
   moduleItem("infrastructure", "البنية التحتية", "Infrastructure", "▦", "available", [
-    tool("infrastructure-runtime", "حالة الخدمات", "Runtime status", "◉", "available", "infrastructure"),
-    tool("infrastructure-database", "صحة قاعدة البيانات", "Database health", "▤", "available", "infrastructure"),
-    tool("infrastructure-storage", "استخدام التخزين", "Storage usage", "▧", "available", "infrastructure"),
+    tool("infrastructure-runtime", "نظرة تشغيلية عامة", "Runtime and infrastructure overview", "◉", "available", "infrastructure"),
+    toolReference("infrastructure-database", "صحة قاعدة البيانات", "Database health", "▤", "available", "infrastructure-runtime"),
+    toolReference("infrastructure-storage", "استخدام التخزين", "Storage usage", "▧", "available", "infrastructure-runtime"),
     tool("infrastructure-capacity", "مراقبة السعة", "Capacity monitoring", "◴", "development", undefined, "لا تعرض حدودًا أو تنبيهات حتى إعداد عتبات موثقة وقياسات فعلية."),
     tool("infrastructure-performance-center", "مركز الأداء", "Performance Center", "◉", "development", undefined, "يتطلب مؤشرات موثقة مع المصدر والعينة والوقت؛ لا تُعرض بيانات تقديرية."),
+    tool("infrastructure-noc", "مركز عمليات الشبكة", "Network Operations Center", "⌘", "development", undefined, "هيكل تشغيلي فقط؛ الحالات والتنبيهات غير متاحة حتى توصيل قياسات موثقة.", [
+      toolReference("noc-service-health", "حالة الخدمات", "Service health", "◉", "available", "infrastructure-runtime"),
+      toolReference("noc-database-health", "صحة قاعدة البيانات", "Database health", "▤", "available", "infrastructure-runtime"),
+      toolReference("noc-storage-health", "استخدام التخزين", "Storage usage", "▧", "available", "infrastructure-runtime"),
+      tool("noc-observability", "المراقبة التشغيلية", "Operational observability", "◴", "development"),
+      tool("noc-incident-management", "إدارة الحوادث", "Incident management", "⚠", "development"),
+      tool("noc-alert-rules", "قواعد الإنذار", "Alert rules", "◉", "development"),
+      tool("noc-early-warning", "الإنذار المبكر", "Early warning", "◷", "development"),
+      tool("noc-fault-isolation", "عزل الأعطال", "Fault isolation", "⊘", "development"),
+      tool("noc-safe-self-healing", "المعالجة الذاتية الآمنة", "Safe self-healing", "↻", "locked", undefined, "مقفلة حتى وجود إجراء قابل للعكس ومحدود ومختبر ومصرح به."),
+      tool("noc-maintenance-windows", "نوافذ الصيانة", "Maintenance windows", "◷", "development"),
+      tool("noc-capacity-forecast", "توقع السعة", "Capacity forecast", "◴", "development"),
+      tool("noc-runbooks", "أدلة التشغيل", "Operations runbooks", "▤", "development"),
+    ]),
+    tool("infrastructure-backup-verification", "التحقق من النسخ الاحتياطية", "Backup verification", "✓", "development"),
+    tool("infrastructure-disaster-recovery", "التعافي من الكوارث", "Disaster recovery", "↶", "development"),
+    tool("infrastructure-capacity-forecast", "توقعات السعة", "Capacity forecasting", "◴", "development"),
+    tool("infrastructure-finops-usage", "استخدام الموارد والتكلفة", "Cloud usage and FinOps", "¤", "development"),
+    tool("infrastructure-finops-forecast", "توقع التكلفة", "Cloud cost forecast", "▥", "development"),
+    tool("infrastructure-queue-operations", "تشغيل قوائم المهام", "Background queue operations", "▧", "development"),
+    tool("infrastructure-queue-retry-controls", "حدود إعادة المحاولة", "Bounded retry controls", "↻", "development"),
+    tool("infrastructure-data-integrity", "سلامة البيانات", "Data integrity", "✓", "development"),
+    tool("infrastructure-idempotency-monitor", "مراقبة منع التكرار", "Idempotency monitoring", "⊘", "development"),
+    tool("infrastructure-load-test-sandbox", "اختبار ضغط معزول", "Isolated load testing", "⌘", "development", undefined, "لا يبدأ اختبارًا قبل تجهيز بيئة اصطناعية محدودة ومعزولة."),
+    tool("infrastructure-sandbox-environments", "بيئات الاختبار المعزولة", "Sandbox environments", "▧", "development"),
+    tool("infrastructure-as-code", "إدارة البنية كتعريفات", "Infrastructure as code", "▤", "development"),
+    tool("infrastructure-workload-isolation", "عزل أحمال الخدمات", "Workload isolation", "▦", "development"),
+    tool("infrastructure-resource-efficiency", "كفاءة الموارد", "Resource efficiency", "◴", "development"),
   ], "infrastructure"),
   moduleItem("archive", "الأرشيف", "Archive", "▤", "locked", [
     tool("archive-search", "البحث في الأرشيف", "Archive search", "⌕", "locked"),
@@ -188,9 +220,12 @@ const modules: OwnerModule[] = [
   ], undefined, "النشر والإدارة مقيدان حتى اعتماد السياسات والمتطلبات القانونية."),
   moduleItem("settings", "إعدادات المنصة", "Platform settings", "⚙", "available", [
     tool("settings-services", "حالة الخدمات", "Service status", "◉", "available", "settings"),
-    tool("settings-readonly-config", "إعدادات للقراءة فقط", "Read-only configuration", "▤", "available", "settings"),
-    tool("settings-feature-gates", "بوابات الخدمات", "Service gates", "⊘", "locked", undefined, "تظل بوابات التسجيل والخدمات كما هي ولا يمكن تعديلها من هذه الواجهة."),
+    toolReference("settings-readonly-config", "إعدادات للقراءة فقط", "Read-only configuration", "▤", "available", "settings-services"),
+    tool("settings-feature-gates", "بوابات الخدمات والخصائص", "Feature flags and service gates", "⊘", "locked", undefined, "تظل بوابات التسجيل والخدمات كما هي ولا يمكن تعديلها من هذه الواجهة."),
     tool("settings-release-info", "معلومات الإصدار", "Release information", "◷", "development"),
+    tool("settings-api-version-registry", "إصدارات واجهات API", "API version registry", "▤", "development"),
+    tool("settings-release-management", "إدارة الإصدارات", "Release management", "◷", "development"),
+    tool("settings-accessibility-review", "مراجعة سهولة الوصول", "Accessibility review", "♿", "development"),
   ], "settings"),
   moduleItem("ai-assistant", "المساعد الذكي", "AI assistant", "✧", "development", [
     tool("ai-assistant-workspace", "مساحة المساعد", "Assistant workspace", "✧", "development"),
@@ -199,6 +234,21 @@ const modules: OwnerModule[] = [
     tool("ai-assistant-governance", "الخصوصية والحوكمة", "Privacy and governance", "⚿", "locked"),
   ]),
 ];
+function findToolTarget(id: string): { module: OwnerModule; tool: OwnerTool } | undefined {
+  function visit(module: OwnerModule, items: OwnerTool[]): { module: OwnerModule; tool: OwnerTool } | undefined {
+    for (const item of items) {
+      if (item.id === id) return { module, tool: item };
+      const nested = item.children ? visit(module, item.children) : undefined;
+      if (nested) return nested;
+    }
+    return undefined;
+  }
+  for (const module of modules) {
+    const found = visit(module, module.tools);
+    if (found) return found;
+  }
+  return undefined;
+}
 const statusLabels: Record<ModuleStatus, string> = { available: "متاح", development: "قيد التطوير", locked: "مقفل" };
 const roles = [
   ["consumer", "مستهلك"], ["merchant", "تاجر"], ["supplier", "مورد"],
@@ -263,6 +313,16 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
   }
 
   function selectTool(module: OwnerModule, item: OwnerTool) {
+    if (item.navigationTarget) {
+      const target = findToolTarget(item.navigationTarget);
+      if (!target) {
+        setError("تعذر العثور على الأداة الأساسية لهذا الرابط.");
+        return;
+      }
+      setModuleSearch("");
+      selectTool(target.module, target.tool);
+      return;
+    }
     setError("");
     setNotice("");
     setActiveModuleId(module.id);
@@ -368,16 +428,22 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
     const labelMatches = !normalizedSearch || `${child.title} ${child.english}`.toLocaleLowerCase().includes(normalizedSearch);
     const expanded = Boolean(child.children?.length && (activeToolId === child.id || normalizedSearch));
     const visibleChildren = child.children?.filter(grandchild => !normalizedSearch || labelMatches || toolMatches(grandchild, normalizedSearch)) ?? [];
+    const contents = <>
+      <span className="owner-admin-tool-icon" aria-hidden="true">{child.icon}</span>
+      <span className="owner-admin-tool-label"><strong>{child.title}</strong><small lang="en" dir="ltr">{child.english}</small></span>
+      <span className={`owner-admin-module-status ${child.status}`}>{statusLabels[child.status]}</span>
+    </>;
     return <div className="owner-admin-tool-group" key={child.id}>
-      <button id={`owner-tool-${child.id}`} type="button" aria-current={activeToolId === child.id ? "page" : undefined}
+      {child.navigationTarget ? <a id={`owner-tool-reference-${child.id}`} href={`#owner-tool-${child.navigationTarget}`}
+        aria-label={`${child.title} — رابط إلى الأداة الأساسية`} aria-current={activeToolId === child.id ? "page" : undefined}
+        className={`owner-admin-tool-button owner-admin-tool-reference ${child.status}`}
+        onClick={event => { event.preventDefault(); selectTool(module, child); }}>
+        {contents}
+      </a> : <button id={`owner-tool-${child.id}`} type="button" aria-current={activeToolId === child.id ? "page" : undefined}
         aria-expanded={child.children?.length ? expanded : undefined} aria-controls={child.children?.length ? `owner-tools-${child.id}` : undefined}
         className={`owner-admin-tool-button ${activeToolId === child.id ? "selected" : ""} ${child.status}`}
         disabled={loading || (child.status !== "available" && !child.children?.length)}
-        onClick={() => selectTool(module, child)}>
-        <span className="owner-admin-tool-icon" aria-hidden="true">{child.icon}</span>
-        <span className="owner-admin-tool-label"><strong>{child.title}</strong><small lang="en" dir="ltr">{child.english}</small></span>
-        <span className={`owner-admin-module-status ${child.status}`}>{statusLabels[child.status]}</span>
-      </button>
+        onClick={() => selectTool(module, child)}>{contents}</button>}
       {expanded && <div id={`owner-tools-${child.id}`} className={`owner-admin-tool-list nested depth-${depth + 1}`} aria-label={`أدوات ${child.title}`}>
         {visibleChildren.map(grandchild => renderToolButton(module, grandchild, depth + 1))}
       </div>}
