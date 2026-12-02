@@ -1,7 +1,7 @@
 name: SAFAQAT isolated DEMO release
 on:
   push:
-    branches: [testing/owner-control-center, feature/owner-approved-dashboard-redesign]
+    branches: [testing/owner-control-center, feature/owner-approved-dashboard-redesign, feature/invisible-operations-intelligence]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    if: github.ref == 'refs/heads/testing/owner-control-center' || github.ref == 'refs/heads/feature/owner-approved-dashboard-redesign'
+    if: github.ref == 'refs/heads/testing/owner-control-center' || github.ref == 'refs/heads/feature/owner-approved-dashboard-redesign' || github.ref == 'refs/heads/feature/invisible-operations-intelligence'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -36,6 +36,20 @@ jobs:
           assert all("DEMO" in open(p,encoding="utf-8").read() for p in ["app/src/app/layout.tsx","app/public/offline.html"])
           print("DEMO banner, project, database, storage and service gates verified.")
           PY
+      - name: Verify encrypted DEMO Gmail bindings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npx --yes wrangler@4.168.0 pages secret list --project-name safaqat-testing > "$RUNNER_TEMP/demo-secret-names.txt"
+          python3 - "$RUNNER_TEMP/demo-secret-names.txt" <<'PY'
+          import pathlib, sys
+          text = pathlib.Path(sys.argv[1]).read_text()
+          required = {"GMAIL_APP_PASSWORD", "GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN"}
+          missing = sorted(name for name in required if f"{name}: Value Encrypted" not in text)
+          if missing:
+              raise SystemExit("DEMO Gmail bindings missing or not encrypted: " + ", ".join(missing))
+          print("Required DEMO Gmail binding names are present and encrypted; values were not read.")
+          PY
       - run: npm ci --prefix app
       - name: TypeScript
         working-directory: app
@@ -49,6 +63,7 @@ jobs:
         env: { NODE_OPTIONS: --max-old-space-size=256 }
         run: |
           node backend/tests/ownerAuthentication.test.mjs
+          node backend/tests/operationalLearning.test.mjs
           node backend/tests/ownerAdministrationApi.test.mjs
           node backend/tests/ownerBootstrapMigration.test.mjs
           node backend/tests/ownerDashboardInventory.test.mjs

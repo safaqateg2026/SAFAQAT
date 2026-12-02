@@ -117,6 +117,16 @@
 .owner-admin-summary-metrics>div{display:grid;align-content:center;gap:7px;min-width:0;min-height:74px;padding:10px;border:1px solid #d2b16155;border-radius:13px;background:linear-gradient(145deg,#ffffff0b,#14091d85);text-align:center}
 .owner-admin-summary-metrics span{color:#d9cbe0;font-size:11px;line-height:1.4}
 .owner-admin-summary-metrics strong{color:#f3d478;font-size:clamp(16px,2vw,22px);overflow-wrap:anywhere}
+.owner-admin-learning{display:grid;gap:10px;min-width:0;padding:14px 16px;border:1px solid #c9a84d66;border-radius:16px;background:linear-gradient(120deg,#31143bed,#21102be8);box-shadow:inset 0 1px #fff2}
+.owner-admin-learning>div:first-child,.owner-admin-learning-list article{display:grid;gap:5px}
+.owner-admin-learning strong{color:#fff0bf;font-size:14px}
+.owner-admin-learning small{color:#d2c1d8;font-size:11px;line-height:1.6}
+.owner-admin-learning-list{display:grid;gap:9px}
+.owner-admin-learning-list article{padding:10px;border:1px solid #d4b85b44;border-radius:12px;background:#14091d66}
+.owner-admin-learning-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.owner-admin-learning-actions select,.owner-admin-learning-actions button{min-height:38px;border:1px solid #c7a650;border-radius:9px;padding:7px 10px;background:#2e1539;color:#fff8e2}
+.owner-admin-learning-actions button:not(:disabled){background:linear-gradient(135deg,#e7c96f,#ad7a2f);color:#26102f;font-weight:700;cursor:pointer}
+.owner-admin-learning-actions button:disabled{opacity:.55}
 .owner-admin-module-layout{grid-template-columns:minmax(0,1fr);gap:14px}
 .owner-admin-navigation{position:static;gap:12px;padding:clamp(11px,1.6vw,18px);border-color:#c5a34a70;border-radius:18px;background:linear-gradient(135deg,#341341e8,#21102be8);box-shadow:0 8px 24px #09020d45}
 .owner-admin-search{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px}

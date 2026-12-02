@@ -4,6 +4,7 @@ import { approvedVersions } from "./googleRegistrationSubmission.mjs";
 import { phoneEmailDeliveryConfigured } from "./providers/phoneAuthorizationEmail.mjs";
 import { readBoundedBody } from "./providers/webhookSecurity.mjs";
 import { ownerTestFixturesEnabled } from "./ownerAdminEnvironment.mjs";
+import { readOperationalLearning, recordOperationalLearningFeedback } from "./operationalLearning.mjs";
 
 const permissions = [
   "subscriber_search", "identity_search", "archive_read", "support_write", "account_suspend",
@@ -181,16 +182,25 @@ async function readStatistics(database, actor, now) {
     ? await database.prepare("SELECT COUNT(*) AS count FROM d1_migrations").bind().first()
     : null;
   const violations = Number(foreignKeys?.count);
-  return json(200, {
-    database: {
+  const databaseHealth = {
       status: ping?.ok === 1 && violations === 0 ? "healthy" : "degraded",
       tableCount: Number(tables?.count ?? 0),
       foreignKeyViolations: Number.isFinite(violations) ? violations : null,
       appliedMigrationCount: migrationCount ? Number(migrationCount.count) : null,
       queryLatencyMs: Math.max(0, Math.round(performance.now() - started)),
-    },
+  };
+  const operationalLearning = await readOperationalLearning(database, { now, liveDatabase: databaseHealth });
+  return json(200, {
+    database: databaseHealth,
+    operationalLearning,
     privacy: { subscriberRowsRead: false, subscriberDataExposed: false },
   });
+}
+
+async function saveOperationalFeedback(database, actor, request, now) {
+  const body = await readJsonBody(request, 2048);
+  const result = await recordOperationalLearningFeedback(database, { actorId: actor.administratorId, body, now });
+  return json(result.status, result.body);
 }
 
 async function readSecurity(database, actor, now) {
@@ -398,6 +408,9 @@ export async function handleOwnerAdministration(request, env, { clock = () => Ma
     if (path === "/api/owner/admin/permissions" && request.method === "GET") return readPermissions(env.DB, actor, now);
     if (path === "/api/owner/admin/permissions" && request.method === "POST") return changePermission(env.DB, actor, request, now);
     if (path === "/api/owner/admin/statistics" && request.method === "GET") return readStatistics(env.DB, actor, now);
+    if (path === "/api/owner/admin/operations-learning/feedback" && request.method === "POST") {
+      return saveOperationalFeedback(env.DB, actor, request, now);
+    }
     if (path === "/api/owner/admin/security" && request.method === "GET") return readSecurity(env.DB, actor, now);
     if (path === "/api/owner/admin/sessions" && request.method === "GET") return listSessions(env.DB, actor, now);
     if (path === "/api/owner/admin/sessions/revoke-others" && request.method === "POST") return revokeOtherSessions(env.DB, actor, now);

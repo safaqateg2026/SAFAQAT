@@ -14,6 +14,7 @@ type Product = { id: string; companyId: string; categoryId: string; name: string
 type Catalog = { companies: Company[]; categories: Category[]; products: Product[]; publication: string };
 type Grant = { permission: string; label: string; granted: boolean };
 type ApiData = Record<string, unknown>;
+type LearningRecommendation = { reference: string; signalKey: "smtp_delivery" | "database_integrity"; recommendationKey: string; windowStart: number; windowEnd: number; evidenceCount: number; learningState: string; feedback: { total: number; successRate: number | null; repeatWarning: boolean } };
 
 const tool = (id: string, title: string, english: string, icon: string, status: ModuleStatus, section?: Section, detail?: string, children?: OwnerTool[]): OwnerTool => ({ id, title, english, icon, status, section, detail, children });
 const toolReference = (id: string, title: string, english: string, icon: string, status: ModuleStatus, navigationTarget: string, detail?: string): OwnerTool => ({ ...tool(id, title, english, icon, status, undefined, detail), navigationTarget });
@@ -283,6 +284,8 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [role, setRole] = useState("consumer");
+  const [feedbackOutcome, setFeedbackOutcome] = useState("");
+  const [feedbackSaving, setFeedbackSaving] = useState("");
 
   async function load(target: Section, targetModule = activeModuleId) {
     setActiveModuleId(targetModule);
@@ -408,6 +411,26 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
     if (created) await load("catalog");
   }
 
+  async function recordLearningFeedback(item: LearningRecommendation) {
+    if (!feedbackOutcome || feedbackSaving) return;
+    setFeedbackSaving(item.reference);
+    setError("");
+    try {
+      await requestJson("/api/owner/admin/operations-learning/feedback", "POST", {
+        feedbackId: crypto.randomUUID(), idempotencyKey: crypto.randomUUID(), signalKey: item.signalKey,
+        recommendationKey: item.recommendationKey, windowStart: item.windowStart,
+        windowEnd: item.windowEnd, outcome: feedbackOutcome,
+      });
+      setNotice("تم حفظ نتيجة المراجعة الإدارية دون تغيير تلقائي للخدمات.");
+      setFeedbackOutcome("");
+      const refreshed = await requestJson("/api/owner/admin/statistics");
+      setSummary(refreshed);
+      if (section === "statistics") setData(refreshed);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر حفظ نتيجة المراجعة.");
+    } finally { setFeedbackSaving(""); }
+  }
+
   const catalog = data as unknown as Catalog | null;
   const subscribers = objectArray<TestSubscriber>(data, "subscribers");
   const rolesData = objectArray<{ role: string; membershipNumber: string; grants: Grant[] }>(data, "roles");
@@ -416,6 +439,7 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
   const services = data?.services as Record<string, boolean> | undefined;
   const stats = data?.database as Record<string, number | string | null> | undefined;
   const summaryStats = summary?.database as Record<string, number | string | null> | undefined;
+  const operationalLearning = summary?.operationalLearning as { observedAt?: number; source?: string; recommendationState?: string; recommendations?: LearningRecommendation[] } | undefined;
   const usage = data?.usage as { status: string; reason?: string; objects?: number; bytes?: number; pages?: number } | undefined;
   const visibleModules = testFixturesEnabled ? modules : modules.map(item => item.id === "subscribers" ? {
     ...item,
@@ -472,6 +496,18 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
         <div><span>سلامة العلاقات</span><strong>{summaryStats?.foreignKeyViolations === 0 ? "سليمة" : summaryStats?.foreignKeyViolations ?? "—"}</strong></div>
         <div><span>الترحيلات المطبقة</span><strong>{summaryStats?.appliedMigrationCount ?? "—"}</strong></div>
       </div>
+    </section>
+    <section className="owner-admin-learning" aria-label="رصد الأنماط التشغيلية">
+      <div><strong>رصد الأنماط التشغيلية</strong><small>ملخصات تقنية موثقة فقط · لا تُقرأ سجلات المشتركين ولا تُنفذ إجراءات تلقائية.</small></div>
+      {operationalLearning?.recommendations?.length ? <div className="owner-admin-learning-list">
+        {operationalLearning.recommendations.map(item => <article key={item.reference}>
+          <strong>{item.recommendationKey === "review_smtp_delivery" ? "مراجعة نمط تسليم البريد" : item.recommendationKey === "review_database_integrity" ? "مراجعة سلامة قاعدة البيانات" : "مراجعة زمن استجابة قاعدة البيانات"}</strong>
+          <small>دليل مرصود: {item.evidenceCount} · نتائج مراجعة سابقة: {item.feedback.total} · الحالة: {item.learningState === "insufficient_feedback" ? "تحتاج مزيدًا من النتائج" : item.learningState === "review_before_repeat" ? "تستلزم مراجعة بشرية" : "مستندة إلى نتائج سابقة"}</small>
+          <div className="owner-admin-learning-actions"><select aria-label="نتيجة المراجعة" value={feedbackOutcome} onChange={event => setFeedbackOutcome(event.target.value)}>
+            <option value="">اختر نتيجة المراجعة</option><option value="improved">تحسن</option><option value="no_change">لا تغيير</option><option value="regressed">تراجع</option><option value="not_applied">لم تُطبق</option>
+          </select><button type="button" disabled={!feedbackOutcome || Boolean(feedbackSaving)} onClick={() => void recordLearningFeedback(item)}>{feedbackSaving === item.reference ? "جارٍ الحفظ…" : "حفظ النتيجة"}</button></div>
+        </article>)}
+      </div> : <small>{operationalLearning?.recommendationState === "no_recurring_pattern" ? "لم يظهر نمط متكرر في الفترة المرصودة." : "لا توجد بيانات تاريخية كافية لإصدار توصية."}</small>}
     </section>
     <div className="owner-admin-module-layout">
       <aside className="owner-admin-navigation">

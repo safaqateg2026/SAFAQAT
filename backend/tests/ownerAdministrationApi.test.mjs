@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { handleOwnerAdministration, readStorageMetrics } from "../ownerAdministrationApi.mjs";
+import { readOperationalLearning } from "../operationalLearning.mjs";
 import { databaseForTest } from "./sqliteAdapter.mjs";
 
 const origin = "https://safaqat-testing.pages.dev";
@@ -146,6 +147,47 @@ test("technical statistics and security views expose no subscriber rows or sessi
   const audit = await (await call("/api/owner/admin/security")).json();
   assert.ok(audit.events.length >= 4);
   assert.equal(JSON.stringify(audit).includes("Private Real Person"), false);
+});
+
+test("operational learning aggregates recurring SMTP failures and stores owner feedback idempotently", async t => {
+  const { database, call, sql } = await fixture(t);
+  const day = Math.floor(now / 86400) * 86400;
+  const attempt = sql.prepare(`INSERT INTO administrator_owner_bootstrap_delivery_attempt
+    (delivery_id, bootstrap_id, requested_at, completed_at, outcome, failure_stage)
+    VALUES (lower(hex(randomblob(16))), '000000', ?, ?, 'failed', 'smtp_delivery')`);
+  attempt.run(day - 2 * 86400 + 100, day - 2 * 86400 + 120);
+  attempt.run(day - 86400 + 100, day - 86400 + 120);
+  attempt.run(day - 86400 + 200, day - 86400 + 220);
+
+  const statsResponse = await call("/api/owner/admin/statistics");
+  assert.equal(statsResponse.status, 200);
+  const stats = await statsResponse.json();
+  assert.deepEqual(stats.operationalLearning.recommendations.map(item => item.recommendationKey), ["review_smtp_delivery"]);
+  assert.equal(stats.operationalLearning.recommendations[0].evidenceCount, 3);
+  assert.equal(stats.privacy.subscriberRowsRead, false);
+  assert.equal(JSON.stringify(stats).includes("Private Real Person"), false);
+  assert.equal(JSON.stringify(stats).includes("private@example.test"), false);
+  assert.equal(JSON.stringify(stats).includes("+201012345678"), false);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM owner_operational_learning_day WHERE signal_key='smtp_delivery'").get().count, 2);
+
+  const item = stats.operationalLearning.recommendations[0];
+  const body = { feedbackId: crypto.randomUUID(), idempotencyKey: crypto.randomUUID(), signalKey: item.signalKey,
+    recommendationKey: item.recommendationKey, windowStart: item.windowStart, windowEnd: item.windowEnd, outcome: "improved" };
+  const record = await call("/api/owner/admin/operations-learning/feedback", { method: "POST", body });
+  assert.equal(record.status, 201);
+  const retry = await call("/api/owner/admin/operations-learning/feedback", { method: "POST", body });
+  assert.equal(retry.status, 200);
+  const duplicate = await call("/api/owner/admin/operations-learning/feedback", { method: "POST", body: { ...body, feedbackId: crypto.randomUUID(), idempotencyKey: crypto.randomUUID() } });
+  assert.equal(duplicate.status, 409);
+  const conflict = await call("/api/owner/admin/operations-learning/feedback", { method: "POST", body: { ...body, feedbackId: crypto.randomUUID(), idempotencyKey: crypto.randomUUID(), outcome: "regressed" } });
+  assert.equal(conflict.status, 409);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM owner_operational_learning_feedback").get().count, 1);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_check").get().count, 0);
+  assert.equal((await call("/api/owner/admin/operations-learning/feedback", { method: "POST", cookie: false, body })).status, 401);
+  assert.equal((await call("/api/owner/admin/operations-learning/feedback", { method: "POST", requestOrigin: "https://attacker.example", body })).status, 403);
+  await readOperationalLearning(database, { now: now + 100 * 86400, liveDatabase: { status: "healthy", foreignKeyViolations: 0, queryLatencyMs: 2 } });
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM owner_operational_learning_feedback").get().count, 0);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_check").get().count, 0);
 });
 
 test("read-only settings omit secret values and report disabled commerce gates", async t => {
