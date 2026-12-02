@@ -67,6 +67,19 @@ test("Pages bridge preserves disabled administration", async () => {
   assert.equal(response.status, 503);
 });
 
+test("owner administration API requires an authenticated owner MFA session", async t => {
+  const { database } = databaseForTest(t);
+  const response = await onRequest({
+    request: new Request(`${origin}/api/owner/admin/statistics`, {
+      headers: { Origin: origin },
+    }),
+    env: { ...env, DB: database },
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "owner_mfa_session_required" });
+  assert.match(response.headers.get("Cache-Control"), /no-store/);
+});
+
 test("Pages bridge preserves disabled WhatsApp webhook", async () => {
   const response = await call("/api/webhooks/whatsapp");
 

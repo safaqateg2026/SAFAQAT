@@ -9,6 +9,7 @@ import { handleGooglePhoneAuthorization } from "../googlePhoneAuthorization.mjs"
 import { handleDirectEmailRegistration } from "../directEmailRegistration.mjs";
 import { handleGmailSmtpOwnerTest } from "../gmailSmtpOwnerTest.mjs";
 import { handleOwnerAuthentication } from "../ownerAuthentication.mjs";
+import { handleOwnerAdministration } from "../ownerAdministrationApi.mjs";
 import { googleAuthConfigured, handleGoogleAuth } from "../googleAuthApi.mjs";
 import { approvedVersions } from "../googleRegistrationSubmission.mjs";
 
@@ -72,6 +73,9 @@ export default {
       }
 
       if (url.pathname.startsWith("/api/owner/")) {
+        if (url.pathname.startsWith("/api/owner/admin/")) {
+          return await handleOwnerAdministration(request, env);
+        }
         return await handleOwnerAuthentication(request, env);
       }
 

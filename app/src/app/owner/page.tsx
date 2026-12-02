@@ -1,13 +1,14 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import OwnerAdministration from "./OwnerAdministration";
 
 type Dashboard = {
   owner: { membershipNumber: string; sessionVerified: boolean; mfaVerified: boolean };
   system: { api: string; database: string };
   security: { mfaRotationRequired: boolean; mfaRotationCompletedAt: number | null };
-  services: { publicRegistration: boolean; delivery: boolean; sms: boolean; whatsapp: boolean; financial: boolean };
-  sections: { subscribers: boolean; permissions: boolean; statistics: boolean; settings: boolean };
+  features: { testFixtures: boolean };
+  sections: { subscribers: boolean; permissions: boolean; statistics: boolean; security: boolean; settings: boolean; catalog: boolean; storage: boolean };
 };
 
 async function post(path: string, body: Record<string, string>) {
@@ -121,13 +122,6 @@ export default function OwnerDashboardPage() {
     window.location.replace("/owner/bootstrap/");
   }
 
-  const disabledCard = (title: string, detail: string) => <article style={cardStyle}>
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-      <h2 style={cardTitle}>{title}</h2><span style={disabledBadge}>غير مفعّل</span>
-    </div>
-    <p style={mutedText}>{detail}</p>
-  </article>;
-
   if (loading) return <main dir="rtl" lang="ar" style={pageStyle}><p role="status">جارٍ التحقق من جلسة المالك…</p></main>;
   if (!dashboard) return <main dir="rtl" lang="ar" style={pageStyle}><section style={shellStyle}>
     <h1 style={headingStyle}>تعذر فتح لوحة المالك</h1><p role="alert">{notice || "لم تُعرض بيانات خاصة."}</p>
@@ -178,41 +172,18 @@ export default function OwnerDashboardPage() {
 
       {!dashboard.security.mfaRotationRequired && <section style={rotationComplete}>
         <span style={verifiedBadge}>تم تأكيد تدوير مفتاح MFA</span>
-        <p style={mutedText}>الأقسام الإدارية أدناه تبقى غير مفعّلة إلى حين اعتماد وظائفها وضوابطها.</p>
+        <p style={mutedText}>الأقسام الإدارية تتطلب جلسة المالك الموثقة؛ تظل الخدمات العامة والتجارية محكومة ببواباتها المستقلة.</p>
       </section>}
 
       {notice && !dashboard.security.mfaRotationRequired && <p role="status" aria-live="polite" style={noticeStyle}>{notice}</p>}
 
-      <div style={gridStyle}>
-        {disabledCard("المشتركون", "عرض وإدارة الحسابات غير متاح حاليًا. لا تُحمّل بيانات المشتركين في هذه اللوحة.")}
-        {disabledCard("الصلاحيات", "إدارة الصلاحيات متوقفة حتى اعتماد مسارات الإدارة والتدقيق.")}
-        {disabledCard("الإحصاءات", "لا توجد إحصاءات معروضة؛ لن تُعرض أرقام غير محققة.")}
-        <article style={cardStyle}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-            <h2 style={cardTitle}>الأمان</h2><span style={dashboard.security.mfaRotationRequired ? warningBadge : verifiedBadge}>
-              {dashboard.security.mfaRotationRequired ? "يتطلب تدوير المفتاح" : "تم التأكيد"}</span>
-          </div>
-          <p style={mutedText}>الجلسة الحالية موثقة؛ لا تُعرض مفاتيح أو رموز أو بيانات شخصية هنا.</p>
-        </article>
-        {disabledCard("إعدادات المنصة", "تغيير إعدادات المنصة غير متاح من هذه النسخة.")}
-      </div>
-
-      <section style={serviceStyle} aria-labelledby="service-title">
-        <h2 id="service-title" style={cardTitle}>حالة الخدمات</h2>
-        <div style={serviceGrid}>
-          <Status label="التسجيل العام" enabled={dashboard.services.publicRegistration} />
-          <Status label="التوصيل" enabled={dashboard.services.delivery} />
-          <Status label="SMS" enabled={dashboard.services.sms} />
-          <Status label="واتساب" enabled={dashboard.services.whatsapp} />
-          <Status label="الخدمات المالية" enabled={dashboard.services.financial} />
-        </div>
-      </section>
+      {!dashboard.security.mfaRotationRequired && <OwnerAdministration
+        membershipNumber={dashboard.owner.membershipNumber}
+        ownerMfaVerified={dashboard.owner.mfaVerified}
+        testFixturesEnabled={dashboard.features.testFixtures}
+      />}
     </section>
   </main>;
-}
-
-function Status({ label, enabled }: { label: string; enabled: boolean }) {
-  return <div style={statusItem}><span>{label}</span><strong style={enabled ? enabledStatus : disabledStatus}>{enabled ? "مفعّل" : "متوقف"}</strong></div>;
 }
 
 const pageStyle = { minHeight: "100dvh", boxSizing: "border-box" as const, padding: "clamp(16px, 4vw, 40px)", background: "radial-gradient(ellipse at top, #50125e 0%, #210729 48%, #16031d 100%)", color: "#fff", fontFamily: "Tahoma, Arial, sans-serif" };
@@ -230,17 +201,9 @@ const warningBadge = { display: "inline-flex", alignItems: "center", borderRadiu
 const plainStatus = { color: "#e0d4e5", border: "1px solid #62456d", borderRadius: 999, padding: "8px 12px" };
 const rotationCard = { border: "1px solid #e9c46a", borderRadius: 20, padding: "clamp(18px, 4vw, 28px)", background: "#32103d", display: "grid", gap: 12 };
 const rotationComplete = { border: "1px solid #00a86b", borderRadius: 18, padding: 18, background: "#103629" };
-const gridStyle = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 250px), 1fr))", gap: 14 };
-const cardStyle = { minWidth: 0, border: "1px solid #654c70", borderRadius: 18, padding: 18, background: "linear-gradient(150deg, #32103d, #25102d)" };
-const disabledBadge = { color: "#c9bbcF", border: "1px solid #68586f", padding: "6px 10px", borderRadius: 999, fontSize: 13, whiteSpace: "nowrap" as const };
 const formStyle = { display: "grid", gap: 10 };
 const inputStyle = { boxSizing: "border-box" as const, width: "100%", minHeight: 48, borderRadius: 10, border: "1px solid #c9a956", padding: "10px 12px", background: "#fff", color: "#21122a", fontSize: 16 };
 const goldButton = { minHeight: 48, border: 0, borderRadius: 12, padding: "10px 18px", background: "linear-gradient(180deg,#f5d77e,#d6a943)", color: "#29112f", fontWeight: 800, cursor: "pointer" as const };
 const secondaryButton = { minHeight: 44, border: "1px solid #e9c46a", borderRadius: 12, padding: "8px 16px", background: "transparent", color: "#f0cf79", fontWeight: 700, cursor: "pointer" as const };
 const noticeStyle = { borderRadius: 12, padding: 12, background: "#2a1735", color: "#f8e7ad", lineHeight: 1.7 };
 const linkStyle = { color: "#f0cf79", fontWeight: 700 };
-const serviceStyle = { border: "1px solid #654c70", borderRadius: 18, padding: 18, background: "#25102d" };
-const serviceGrid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))", gap: 10, marginTop: 14 };
-const statusItem = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, borderRadius: 12, background: "#32103d", padding: 12 };
-const enabledStatus = { color: "#b8f7d6" };
-const disabledStatus = { color: "#f5d77e" };
