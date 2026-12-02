@@ -1,0 +1,85 @@
+name: SAFAQAT isolated DEMO release
+on:
+  push:
+    branches: [testing/owner-control-center]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: safaqat-testing-pages-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/testing/owner-control-center'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CI: "1"
+      WRANGLER_SEND_METRICS: "false"
+      CLOUDFLARE_ACCOUNT_ID: "359d2e7caf90f2152428bc85f743032a"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.5
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Verify DEMO isolation
+        run: |
+          python3 - <<'PY'
+          import tomllib
+          c=tomllib.load(open("app/wrangler.staging.toml","rb"))
+          assert c["name"]=="safaqat-testing" and c["vars"]["APP_ORIGIN"]=="https://safaqat-testing.pages.dev"
+          assert c["vars"]["DELIVERY_ENABLED"]=="false" and c["vars"]["WHATSAPP_WEBHOOK_ENABLED"]=="false"
+          assert c["d1_databases"][0]["database_id"]=="cdfd5576-8f33-4b6b-b924-720c9ec7d073"
+          assert c["r2_buckets"][0]["bucket_name"]=="safaqat-private-testing"
+          assert all("DEMO" in open(p,encoding="utf-8").read() for p in ["app/src/app/layout.tsx","app/public/offline.html"])
+          print("DEMO banner, project, database, storage and service gates verified.")
+          PY
+      - run: npm ci --prefix app
+      - name: TypeScript
+        working-directory: app
+        env: { NODE_OPTIONS: --max-old-space-size=512 }
+        run: ./node_modules/.bin/tsc --noEmit --pretty false
+      - name: ESLint
+        working-directory: app
+        env: { NODE_OPTIONS: --max-old-space-size=512 }
+        run: npm run lint -- --no-cache
+      - name: Owner auth and isolation tests
+        env: { NODE_OPTIONS: --max-old-space-size=256 }
+        run: |
+          node backend/tests/ownerAuthentication.test.mjs
+          node backend/tests/ownerAdministrationApi.test.mjs
+          node backend/tests/ownerBootstrapMigration.test.mjs
+          node backend/tests/ownerDashboardInventory.test.mjs
+          node backend/tests/pagesBridge.test.mjs
+      - name: Static export
+        working-directory: app
+        env: { NODE_OPTIONS: --max-old-space-size=768, NEXT_TELEMETRY_DISABLED: "1", SAFAQAT_PAGES_EXPORT: "1" }
+        run: npm run build -- --webpack
+      - name: Bind staging config
+        working-directory: app
+        run: cp wrangler.staging.toml wrangler.toml
+      - name: Capture staging D1 recovery point
+        working-directory: app
+        env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}' }
+        run: |
+          npx --yes wrangler@4.168.0 d1 info safaqat-testing --json > "$RUNNER_TEMP/db.json"
+          npx --yes wrangler@4.168.0 d1 time-travel info safaqat-testing --json > "$RUNNER_TEMP/recovery.json"
+          python3 - "$RUNNER_TEMP/db.json" "$RUNNER_TEMP/recovery.json" <<'PY'
+          import json,os,sys
+          d=json.load(open(sys.argv[1])); r=json.load(open(sys.argv[2])); b=r.get("bookmark")
+          if d.get("name")!="safaqat-testing" or not b: raise SystemExit("Staging recovery point failed verification")
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f: f.write(f"## DEMO D1 recovery point\n\n- Database: `{d['name']}` (`{d['uuid']}`)\n- Bookmark: `{b}`\n")
+          print("Staging D1 recovery bookmark verified.")
+          PY
+      - name: Apply owner schema to staging D1
+        working-directory: app
+        env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}' }
+        run: npx --yes wrangler@4.168.0 d1 migrations apply safaqat-testing --remote
+      - name: Deploy isolated DEMO
+        working-directory: app
+        env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}' }
+        run: npx --yes wrangler@4.168.0 pages deploy ./out --project-name safaqat-testing --commit-hash "$GITHUB_SHA"
+      - name: Verify canonical DEMO owner route
+        run: test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' https://safaqat-testing.pages.dev/owner/)" = "200"

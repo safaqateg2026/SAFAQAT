@@ -29,11 +29,15 @@ const startupEntryScript = `(() => {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="ar" dir="rtl" suppressHydrationWarning>
+    <html lang="ar" dir="rtl" data-safaqat-demo suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: startupEntryScript }} />
       </head>
       <body>
+        <aside className="safaqat-demo-banner" aria-label="Testing environment">
+          <span>DEMO</span>
+          <span lang="ar" dir="rtl">نسخة تجريبية — بيئة اختبار</span>
+        </aside>
         <div className={styles.startup}>
           <div className={styles.splash} aria-hidden="true">
             <div className={styles.mark} lang="ar" dir="rtl">
