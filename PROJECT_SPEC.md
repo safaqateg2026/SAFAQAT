@@ -22,6 +22,11 @@ This document records approved requirements for the Egyptian wholesale B2B marke
 - Recreate interactive controls as semantic HTML/CSS; the reference image may be used as an approved visual asset, but do not make the entire interface a static screenshot with nonfunctional hit areas.
 - Produce favicon and manifest icons from an approved logo asset; crop/derive only with owner approval if no standalone source asset exists.
 
+## Approved owner dashboard visual design
+- Owner approval recorded 2026-12-02 (Africa/Cairo): `design/approved/SAFAQAT_OWNER_APPROVED.png` is the exact visual reference for the authenticated Owner Control Center only.
+- Recreate its dark digital command-center atmosphere, SAFAQAT purple-and-gold identity, luminous glass cards, owner/MFA identity area, dashboard composition, and responsive bottom navigation with functional components and verified data.
+- This approval does not change the public landing-page visual authority, subscriber interfaces, business rules, permissions, or service gates. Preserve all canonical administration modules/tools; keep unfinished functions disabled and restricted services locked.
+
 ## Roles and onboarding
 - Supplier/wholesaler and retailer/buyer roles; separate permissions.
 - Supplier must be verified before selling: valid ID front/back and face image; automated review goal ~1 hour, ambiguous cases to admin manual review. Do not promise automatic verification without implementing a real compliant service.

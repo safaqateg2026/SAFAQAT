@@ -1,7 +1,7 @@
 name: SAFAQAT isolated DEMO release
 on:
   push:
-    branches: [testing/owner-control-center]
+    branches: [testing/owner-control-center, feature/owner-approved-dashboard-redesign]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    if: github.ref == 'refs/heads/testing/owner-control-center'
+    if: github.ref == 'refs/heads/testing/owner-control-center' || github.ref == 'refs/heads/feature/owner-approved-dashboard-redesign'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:

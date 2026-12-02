@@ -122,16 +122,16 @@ export default function OwnerDashboardPage() {
     window.location.replace("/owner/bootstrap/");
   }
 
-  if (loading) return <main dir="rtl" lang="ar" style={pageStyle}><p role="status">جارٍ التحقق من جلسة المالك…</p></main>;
-  if (!dashboard) return <main dir="rtl" lang="ar" style={pageStyle}><section style={shellStyle}>
+  if (loading) return <main className="owner-dashboard-shell" dir="rtl" lang="ar" style={pageStyle}><p role="status">جارٍ التحقق من جلسة المالك…</p></main>;
+  if (!dashboard) return <main className="owner-dashboard-shell" dir="rtl" lang="ar" style={pageStyle}><section style={shellStyle}>
     <h1 style={headingStyle}>تعذر فتح لوحة المالك</h1><p role="alert">{notice || "لم تُعرض بيانات خاصة."}</p>
     <a href="/owner/bootstrap/" style={linkStyle}>العودة إلى تسجيل دخول المالك</a>
   </section></main>;
 
-  return <main dir="rtl" lang="ar" style={pageStyle}>
+  return <main className="owner-dashboard-shell" dir="rtl" lang="ar" style={pageStyle}>
     <section style={shellStyle}>
       <header style={headerStyle}>
-        <div><p style={eyebrow}>SAFAQAT · صفقات</p><h1 style={headingStyle}>لوحة المالك</h1>
+        <div><p className="owner-dashboard-brand" style={eyebrow}><span aria-hidden="true">✦</span> SAFAQAT <span>· صفقات</span></p><h1 style={headingStyle}>لوحة المالك</h1>
           <p style={mutedText}>مساحة خاصة محمية بجلسة المالك والمصادقة المتعددة.</p></div>
         <button type="button" disabled={busy} onClick={() => void signOut()} style={secondaryButton}>تسجيل الخروج</button>
       </header>
@@ -186,8 +186,8 @@ export default function OwnerDashboardPage() {
   </main>;
 }
 
-const pageStyle = { minHeight: "100dvh", boxSizing: "border-box" as const, padding: "clamp(16px, 4vw, 40px)", background: "radial-gradient(ellipse at top, #50125e 0%, #210729 48%, #16031d 100%)", color: "#fff", fontFamily: "Tahoma, Arial, sans-serif" };
-const shellStyle = { width: "min(100%, 1100px)", margin: "0 auto", display: "grid", gap: 20 };
+const pageStyle = { minHeight: "100dvh", boxSizing: "border-box" as const, padding: "clamp(14px, 3vw, 32px)", color: "#fff", fontFamily: "Tahoma, Arial, sans-serif" };
+const shellStyle = { width: "min(100%, 1240px)", margin: "0 auto", display: "grid", gap: 16 };
 const headerStyle = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" as const, padding: "18px 0" };
 const eyebrow = { color: "#f0cf79", margin: "0 0 8px", fontWeight: 800, letterSpacing: ".04em" };
 const headingStyle = { color: "#fff", margin: 0, fontSize: "clamp(28px, 5vw, 42px)" };

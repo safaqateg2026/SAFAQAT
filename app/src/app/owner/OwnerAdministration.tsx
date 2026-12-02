@@ -277,6 +277,8 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
   const [activeToolId, setActiveToolId] = useState("dashboard-overview");
   const [moduleSearch, setModuleSearch] = useState("");
   const [data, setData] = useState<ApiData | null>(null);
+  const [summary, setSummary] = useState<ApiData | null>(null);
+  const [summaryAt, setSummaryAt] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -306,6 +308,10 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
         result = await requestJson(`/api/owner/admin/${target === "subscribers" ? "test-subscribers" : target === "statistics" ? "statistics" : target}`);
       }
       setData(result);
+      if (target === "statistics" || target === "infrastructure") {
+        setSummary(result);
+        setSummaryAt(new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }));
+      }
     } catch (reason) {
       setData(null);
       setError(reason instanceof Error ? reason.message : "تعذر الاتصال بالخادم.");
@@ -347,7 +353,7 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
   useEffect(() => {
     let active = true;
     requestJson("/api/owner/admin/statistics")
-      .then(result => { if (active) setData(result); })
+      .then(result => { if (active) { setData(result); setSummary(result); setSummaryAt(new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })); } })
       .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "تعذر الاتصال بالخادم."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -409,6 +415,7 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
   const sessions = objectArray<Record<string, string | number | boolean | null>>(data, "sessions");
   const services = data?.services as Record<string, boolean> | undefined;
   const stats = data?.database as Record<string, number | string | null> | undefined;
+  const summaryStats = summary?.database as Record<string, number | string | null> | undefined;
   const usage = data?.usage as { status: string; reason?: string; objects?: number; bytes?: number; pages?: number } | undefined;
   const visibleModules = testFixturesEnabled ? modules : modules.map(item => item.id === "subscribers" ? {
     ...item,
@@ -452,10 +459,20 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
 
   return <section className="owner-admin" aria-labelledby="owner-admin-title">
     <div className="owner-admin-heading">
-      <div><p className="owner-admin-eyebrow">إدارة خاصة • SAFAQAT</p><h2 id="owner-admin-title">مركز إدارة المنصة</h2>
-        <p>٢٤ وحدة إدارية بحالة واضحة. بيانات المشتركين الحقيقية والخدمات المقيدة لا تُعرض أو تُفتح من هذا المركز.</p></div>
+      <div><p className="owner-admin-eyebrow">مركز القيادة الرقمي · SAFAQAT</p><h2 id="owner-admin-title">مركز إدارة المنصة</h2>
+        <p>رؤية إدارية آمنة للخدمات والبنية التقنية. لا تُعرض بيانات المشتركين الحقيقية ولا تُفتح الخدمات المقيدة.</p></div>
       <button type="button" className="owner-admin-secondary" disabled={loading || !section || section === "memberships"} onClick={() => { if (section) void load(section); }}>تحديث القسم</button>
     </div>
+    <section className="owner-admin-command-summary" aria-label="ملخص النظام الموثق">
+      <div className="owner-admin-orb" aria-hidden="true"><span>ص</span><i /><b /></div>
+      <div className="owner-admin-summary-copy"><span className="owner-admin-eyebrow">حالة المنصة</span><strong>{summaryStats?.status === "healthy" ? "الأنظمة الأساسية سليمة" : summaryStats?.status === "degraded" ? "تحتاج الأنظمة إلى مراجعة" : "جارٍ التحقق من الحالة"}</strong>
+        <small>بيانات تقنية من واجهة إدارة المالك · آخر قراءة {summaryAt || "—"}</small></div>
+      <div className="owner-admin-summary-metrics">
+        <div><span>جداول قاعدة البيانات</span><strong>{summaryStats?.tableCount ?? "—"}</strong></div>
+        <div><span>سلامة العلاقات</span><strong>{summaryStats?.foreignKeyViolations === 0 ? "سليمة" : summaryStats?.foreignKeyViolations ?? "—"}</strong></div>
+        <div><span>الترحيلات المطبقة</span><strong>{summaryStats?.appliedMigrationCount ?? "—"}</strong></div>
+      </div>
+    </section>
     <div className="owner-admin-module-layout">
       <aside className="owner-admin-navigation">
         <label className="owner-admin-search">البحث في الوحدات
@@ -463,29 +480,28 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
         </label>
         <nav className="owner-admin-module-list" aria-label="وحدات إدارة المالك">
           {filteredModules.map(item => {
-            const expanded = activeModuleId === item.id || Boolean(normalizedSearch);
-            const moduleMatches = `${item.title} ${item.english}`.toLocaleLowerCase().includes(normalizedSearch);
-            const childTools = normalizedSearch && !moduleMatches
-              ? item.tools.filter(child => toolMatches(child, normalizedSearch))
-              : item.tools;
             return <div className="owner-admin-navigation-group" key={item.id}>
               <button id={`owner-module-${item.id}`} type="button" aria-current={activeModuleId === item.id ? "page" : undefined}
-                aria-expanded={expanded} aria-controls={`owner-tools-${item.id}`}
+                aria-pressed={activeModuleId === item.id}
                 className={`owner-admin-module-button ${activeModuleId === item.id ? "selected" : ""}`} disabled={loading}
                 onClick={() => selectModule(item)}>
-            <span className="owner-admin-module-number" aria-hidden="true">{String(visibleModules.indexOf(item) + 1).padStart(2, "0")}</span>
+                <span className="owner-admin-module-number" aria-hidden="true">{item.icon}</span>
                 <span className="owner-admin-module-name"><strong>{item.title}</strong><small lang="en" dir="ltr">{item.english}</small></span>
                 <span className={`owner-admin-module-status ${item.status}`}>{statusLabels[item.status]}</span>
               </button>
-              {expanded && <div id={`owner-tools-${item.id}`} className="owner-admin-tool-list" aria-label={`أدوات ${item.title}`}>
-                {childTools.map(child => renderToolButton(item, child))}
-              </div>}
             </div>;
           })}
           {filteredModules.length === 0 && <p className="owner-admin-muted owner-admin-no-results">لا توجد وحدات مطابقة للبحث.</p>}
         </nav>
       </aside>
       <div className="owner-admin-main-panel">
+        <div className="owner-admin-selected-tools" aria-label={`أدوات ${activeModule.title}`}>
+          <div className="owner-admin-tools-heading"><span>أدوات الوحدة المختارة</span><small>{activeModule.tools.length} أداة · تظهر حالتها التشغيلية الفعلية</small></div>
+          <div className="owner-admin-tool-grid">
+            {activeModule.tools.filter(child => !normalizedSearch || toolMatches(child, normalizedSearch)).map(child => renderToolButton(activeModule, child))}
+            {activeModule.tools.every(child => normalizedSearch && !toolMatches(child, normalizedSearch)) && <p className="owner-admin-muted">لا توجد أدوات مطابقة ضمن هذه الوحدة.</p>}
+          </div>
+        </div>
         {error && <p className="owner-admin-alert" role="alert">{error}</p>}
         {notice && <p className="owner-admin-notice" role="status">{notice}</p>}
         <div className="owner-admin-active-title"><div><p className="owner-admin-eyebrow">الوحدة {String(visibleModules.indexOf(activeModule) + 1).padStart(2, "0")} من ٢٤</p><h3><span aria-hidden="true">{activeModule.icon}</span> {activeModule.title}</h3><p className="owner-admin-active-tool">الأداة المختارة: {activeTool.title}</p></div>
@@ -603,6 +619,16 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
         </div>}
       </div>
     </div>
+    <nav className="owner-admin-bottom-nav" aria-label="تنقل المالك السريع">
+      {[
+        ["dashboard", "⌂", "الرئيسية"], ["catalog", "▤", "الكتالوج"], ["security", "⛨", "الأمان"],
+        ["settings", "⚙", "الإعدادات"], ["memberships", "♛", "العضوية"],
+      ].map(([id, icon, label]) => {
+        const target = visibleModules.find(item => item.id === id);
+        return target ? <button key={id} type="button" aria-current={activeModuleId === id ? "page" : undefined}
+          onClick={() => selectModule(target)}><span aria-hidden="true">{icon}</span><small>{label}</small></button> : null;
+      })}
+    </nav>
   </section>;
 }
 
