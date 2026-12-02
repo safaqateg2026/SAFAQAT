@@ -1,0 +1,389 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import "./owner-administration.css";
+
+type Section = "subscribers" | "permissions" | "statistics" | "security" | "settings" | "catalog" | "storage" | "infrastructure" | "memberships";
+type ModuleStatus = "available" | "development" | "locked";
+type OwnerModule = { id: string; title: string; english: string; status: ModuleStatus; section?: Section; detail?: string };
+type TestSubscriber = { id: string; role: string; displayName: string; state: "active" | "suspended"; createdAt: number; updatedAt: number };
+type Company = { id: string; name: string; state: "draft" | "archived"; createdAt: number; updatedAt: number };
+type Category = Company;
+type Product = { id: string; companyId: string; categoryId: string; name: string; description: string; unitLabel: string; state: "draft" | "archived"; createdAt: number; updatedAt: number };
+type Catalog = { companies: Company[]; categories: Category[]; products: Product[]; publication: string };
+type Grant = { permission: string; label: string; granted: boolean };
+type ApiData = Record<string, unknown>;
+
+const modules: OwnerModule[] = [
+  { id: "dashboard", title: "لوحة المعلومات", english: "Dashboard", status: "available", section: "statistics" },
+  { id: "subscribers", title: "المشتركون", english: "Subscribers", status: "available", section: "subscribers", detail: "بيانات اصطناعية معزولة فقط؛ لا تُعرض سجلات المشتركين الحقيقية." },
+  { id: "administrators", title: "المديرون والصلاحيات", english: "Administrators and permissions", status: "available", section: "permissions" },
+  { id: "catalog", title: "كتالوج المنتجات", english: "Product catalog", status: "available", section: "catalog" },
+  { id: "storefronts", title: "واجهات المتاجر", english: "Storefronts", status: "development" },
+  { id: "orders", title: "الطلبات", english: "Orders", status: "locked", detail: "الطلبات التجارية متوقفة حتى اعتماد متطلبات التشغيل والقانون." },
+  { id: "flash-deals", title: "العروض السريعة", english: "Flash deals", status: "development" },
+  { id: "sales-representatives", title: "مندوبو مبيعات الشركات", english: "Company sales representatives", status: "development" },
+  { id: "delivery", title: "التوصيل", english: "Delivery", status: "locked", detail: "خدمة التوصيل مقفلة حتى اعتماد قواعدها القانونية والتشغيلية." },
+  { id: "finance", title: "المالية", english: "Finance", status: "locked", detail: "الخدمات المالية والمعاملات غير مفعلة." },
+  { id: "advertising", title: "الإعلانات", english: "Advertising", status: "development" },
+  { id: "notifications", title: "الإشعارات", english: "Notifications", status: "development" },
+  { id: "memberships", title: "العضويات", english: "Memberships", status: "available", section: "memberships", detail: "يعرض هذا القسم عضوية المالك فقط." },
+  { id: "disputes", title: "النزاعات", english: "Disputes", status: "locked", detail: "معالجة النزاعات التجارية متوقفة مع خدمات الطلبات." },
+  { id: "support", title: "دعم العملاء", english: "Customer support", status: "development" },
+  { id: "analytics", title: "التحليلات", english: "Analytics", status: "development" },
+  { id: "cloud-pos", title: "نقاط البيع السحابية", english: "Cloud POS", status: "development" },
+  { id: "geography", title: "التوزيع الجغرافي", english: "Geographic distribution", status: "development" },
+  { id: "security", title: "الأمان", english: "Security", status: "available", section: "security" },
+  { id: "infrastructure", title: "البنية التحتية", english: "Infrastructure", status: "available", section: "infrastructure" },
+  { id: "archive", title: "الأرشيف", english: "Archive", status: "locked", detail: "الوصول إلى بيانات وأدلة المشتركين مقيد حتى اكتمال الموافقات القانونية." },
+  { id: "policies", title: "السياسات والتراخيص", english: "Policies and licenses", status: "locked", detail: "النشر والإدارة مقيدان حتى اعتماد السياسات والمتطلبات القانونية." },
+  { id: "settings", title: "إعدادات المنصة", english: "Platform settings", status: "available", section: "settings" },
+  { id: "ai-assistant", title: "المساعد الذكي", english: "AI assistant", status: "development" },
+];
+const statusLabels: Record<ModuleStatus, string> = { available: "متاح", development: "قيد التطوير", locked: "مقفل" };
+const roles = [
+  ["consumer", "مستهلك"], ["merchant", "تاجر"], ["supplier", "مورد"],
+  ["courier", "مندوب توصيل"], ["sales_representative", "مندوب مبيعات شركات"], ["factory", "مصنع"],
+];
+
+async function requestJson(path: string, method = "GET", body?: Record<string, unknown>) {
+  const response = await fetch(path, {
+    method, cache: "no-store", credentials: "same-origin",
+    ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  });
+  const data = await response.json().catch(() => ({})) as ApiData;
+  if (!response.ok) throw new Error(response.status === 401 ? "انتهت جلسة المالك. سجّل الدخول مجددًا." :
+    response.status === 403 ? "يتطلب هذا الإجراء جلسة مالك موثقة ومكتملة MFA." :
+      response.status === 409 ? "تعذر حفظ التغيير؛ ربما تغيرت الحالة. حدّث القسم وأعد المحاولة." : "تعذر إكمال الطلب.");
+  return data;
+}
+
+function objectArray<T>(data: ApiData | null, key: string): T[] {
+  return data && Array.isArray(data[key]) ? data[key] as T[] : [];
+}
+
+export default function OwnerAdministration({ membershipNumber, ownerMfaVerified }: { membershipNumber: string; ownerMfaVerified: boolean }) {
+  const [section, setSection] = useState<Section | null>("statistics");
+  const [activeModuleId, setActiveModuleId] = useState("dashboard");
+  const [moduleSearch, setModuleSearch] = useState("");
+  const [data, setData] = useState<ApiData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [role, setRole] = useState("consumer");
+
+  async function load(target: Section, targetModule = activeModuleId) {
+    setActiveModuleId(targetModule);
+    setSection(target);
+    setLoading(true);
+    setError("");
+    setNotice("");
+    try {
+      let result: ApiData;
+      if (target === "memberships") {
+        result = {};
+      } else if (target === "infrastructure") {
+        const [database, storage] = await Promise.all([
+          requestJson("/api/owner/admin/statistics"), requestJson("/api/owner/admin/storage"),
+        ]);
+        result = { ...database, ...storage };
+      } else if (target === "security") {
+        const [events, sessions] = await Promise.all([
+          requestJson("/api/owner/admin/security"), requestJson("/api/owner/admin/sessions"),
+        ]);
+        result = { ...events, ...sessions };
+      } else {
+        result = await requestJson(`/api/owner/admin/${target === "subscribers" ? "test-subscribers" : target === "statistics" ? "statistics" : target}`);
+      }
+      setData(result);
+    } catch (reason) {
+      setData(null);
+      setError(reason instanceof Error ? reason.message : "تعذر الاتصال بالخادم.");
+    } finally { setLoading(false); }
+  }
+
+  function selectModule(item: OwnerModule) {
+    setError("");
+    setNotice("");
+    setActiveModuleId(item.id);
+    if (item.section) {
+      void load(item.section, item.id);
+    } else {
+      setSection(null);
+      setData(null);
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    requestJson("/api/owner/admin/statistics")
+      .then(result => { if (active) setData(result); })
+      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "تعذر الاتصال بالخادم."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  async function mutate(path: string, method: string, body?: Record<string, unknown>, success = "تم حفظ التغيير.") {
+    setLoading(true);
+    setError("");
+    try {
+      const result = await requestJson(path, method, body);
+      setNotice(success);
+      setData(result);
+      return true;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر الاتصال بالخادم.");
+      return false;
+    } finally { setLoading(false); }
+  }
+
+  async function createFixture(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (await mutate("/api/owner/admin/test-subscribers", "POST", { role }, "أُنشئ سجل تجريبي معزول.")) {
+      setRole("consumer");
+      await load("subscribers");
+    }
+  }
+
+  async function createCompany(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    if (await mutate("/api/owner/admin/catalog/companies", "POST", { name: String(form.get("name") ?? "") }, "حُفظت الشركة كمسودة خاصة.")) {
+      await load("catalog");
+    }
+  }
+
+  async function createCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    if (await mutate("/api/owner/admin/catalog/categories", "POST", { name: String(form.get("name") ?? "") }, "حُفظ التصنيف كمسودة خاصة.")) {
+      await load("catalog");
+    }
+  }
+
+  async function createProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const created = await mutate("/api/owner/admin/catalog/products", "POST", {
+      name: String(form.get("name") ?? ""), description: String(form.get("description") ?? ""),
+      unitLabel: String(form.get("unitLabel") ?? ""), companyId: String(form.get("companyId") ?? ""),
+      categoryId: String(form.get("categoryId") ?? ""),
+    }, "حُفظ المنتج كمسودة خاصة.");
+    if (created) await load("catalog");
+  }
+
+  const catalog = data as unknown as Catalog | null;
+  const subscribers = objectArray<TestSubscriber>(data, "subscribers");
+  const rolesData = objectArray<{ role: string; membershipNumber: string; grants: Grant[] }>(data, "roles");
+  const events = objectArray<Record<string, string | number>>(data, "events");
+  const sessions = objectArray<Record<string, string | number | boolean | null>>(data, "sessions");
+  const services = data?.services as Record<string, boolean> | undefined;
+  const stats = data?.database as Record<string, number | string | null> | undefined;
+  const usage = data?.usage as { status: string; reason?: string; objects?: number; bytes?: number; pages?: number } | undefined;
+  const activeModule = modules.find(item => item.id === activeModuleId) ?? modules[0];
+  const filteredModules = modules.filter(item => `${item.title} ${item.english}`.toLowerCase().includes(moduleSearch.trim().toLowerCase()));
+
+  return <section className="owner-admin" aria-labelledby="owner-admin-title">
+    <div className="owner-admin-heading">
+      <div><p className="owner-admin-eyebrow">إدارة خاصة • SAFAQAT</p><h2 id="owner-admin-title">مركز إدارة المنصة</h2>
+        <p>٢٤ وحدة إدارية بحالة واضحة. بيانات المشتركين الحقيقية والخدمات المقيدة لا تُعرض أو تُفتح من هذا المركز.</p></div>
+      <button type="button" className="owner-admin-secondary" disabled={loading || !section || section === "memberships"} onClick={() => { if (section) void load(section); }}>تحديث القسم</button>
+    </div>
+    <div className="owner-admin-module-layout">
+      <aside className="owner-admin-navigation">
+        <label className="owner-admin-search">البحث في الوحدات
+          <input type="search" value={moduleSearch} onChange={event => setModuleSearch(event.target.value)} placeholder="ابحث بالعربية أو الإنجليزية" />
+        </label>
+        <nav className="owner-admin-module-list" aria-label="وحدات إدارة المالك">
+          {filteredModules.map(item => <button key={item.id} type="button" aria-current={activeModuleId === item.id ? "page" : undefined}
+            className={`owner-admin-module-button ${activeModuleId === item.id ? "selected" : ""}`} disabled={loading}
+            onClick={() => selectModule(item)}>
+            <span className="owner-admin-module-number" aria-hidden="true">{String(modules.indexOf(item) + 1).padStart(2, "0")}</span>
+            <span className="owner-admin-module-name"><strong>{item.title}</strong><small lang="en" dir="ltr">{item.english}</small></span>
+            <span className={`owner-admin-module-status ${item.status}`}>{statusLabels[item.status]}</span>
+          </button>)}
+          {filteredModules.length === 0 && <p className="owner-admin-muted owner-admin-no-results">لا توجد وحدات مطابقة للبحث.</p>}
+        </nav>
+      </aside>
+      <div className="owner-admin-main-panel">
+        {error && <p className="owner-admin-alert" role="alert">{error}</p>}
+        {notice && <p className="owner-admin-notice" role="status">{notice}</p>}
+        <div className="owner-admin-active-title"><div><p className="owner-admin-eyebrow">الوحدة {String(modules.indexOf(activeModule) + 1).padStart(2, "0")} من ٢٤</p><h3>{activeModule.title}</h3></div>
+          <span className={`owner-admin-module-status ${activeModule.status}`}>{statusLabels[activeModule.status]}</span></div>
+        {activeModule.status !== "available" ? <section className={`owner-admin-module-message ${activeModule.status}`} aria-live="polite">
+          <strong>{activeModule.status === "locked" ? "هذه الوحدة مقفلة" : "هذه الوحدة قيد التطوير"}</strong>
+          <p>{activeModule.detail ?? "لم تُفعّل الوظائف التشغيلية لهذه الوحدة بعد."}</p>
+          <span>لا توجد إجراءات تشغيلية متاحة هنا.</span>
+        </section> : section === "memberships" ? <section className="owner-admin-membership-card" aria-label="عضوية المالك">
+          <p className="owner-admin-eyebrow">سجل المالك الموثق</p><h4>رقم العضوية</h4><strong dir="ltr">{membershipNumber}</strong>
+          <span className={`owner-admin-module-status ${ownerMfaVerified ? "available" : "locked"}`}>{ownerMfaVerified ? "جلسة MFA موثقة" : "يتطلب التحقق"}</span>
+          <p>لا تُعرض في هذا القسم بيانات عضويات المشتركين.</p>
+        </section> : loading ? <p className="owner-admin-loading" role="status">جارٍ تحميل بيانات القسم…</p> : <div className="owner-admin-panel">
+      {section === "subscribers" && <>
+        <div className="owner-admin-panel-title"><h3>مشتركون تجريبيون فقط</h3><span className="owner-admin-chip">لا توجد بيانات حقيقية</span></div>
+        <form className="owner-admin-form owner-admin-inline" onSubmit={createFixture}>
+          <label>نوع سجل الاختبار<select value={role} onChange={event => setRole(event.target.value)}>{roles.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <button className="owner-admin-primary" type="submit">إنشاء سجل اصطناعي</button>
+        </form>
+        <div className="owner-admin-list">{subscribers.map(item => <article className="owner-admin-row" key={item.id}>
+          <div><strong>{item.displayName}</strong><small dir="ltr">{item.id}</small></div>
+          <span>{roles.find(([value]) => value === item.role)?.[1] ?? item.role}</span>
+          <span className={`owner-admin-state ${item.state}`}>{item.state === "active" ? "نشط تجريبي" : "موقوف تجريبي"}</span>
+          <button type="button" className="owner-admin-secondary" disabled={loading} onClick={async () => {
+            if (await mutate(`/api/owner/admin/test-subscribers/${item.id}`, "PATCH",
+              { state: item.state === "active" ? "suspended" : "active" }, "حُدثت حالة السجل التجريبي.")) await load("subscribers");
+          }}>{item.state === "active" ? "إيقاف الاختبار" : "إعادة تنشيط الاختبار"}</button>
+        </article>)}</div>
+      </>}
+
+      {section === "permissions" && <>
+        <div className="owner-admin-panel-title"><h3>دور المالك والصلاحيات الحالية</h3><span className="owner-admin-chip">عضوية 000000</span></div>
+        <p className="owner-admin-muted">لا توجد حسابات إدارية أخرى في نموذج الهوية الحالي. هذه المنح لا تفتح واجهات الإدارة العامة المعطلة.</p>
+        {rolesData.flatMap(item => item.grants.map(grant => <label className="owner-admin-permission" key={grant.permission}>
+          <span><strong>{grant.label}</strong><small dir="ltr">{grant.permission}</small></span>
+          <input type="checkbox" checked={grant.granted} disabled={loading} onChange={event => void mutate(
+            "/api/owner/admin/permissions", "POST", { permission: grant.permission, granted: event.target.checked }, "حُدثت صلاحية المالك.")}/>
+        </label>))}
+      </>}
+
+      {section === "statistics" && <>
+        <div className="owner-admin-panel-title"><h3>إحصاءات تشغيلية حقيقية</h3><span className="owner-admin-chip">بدون عدّ سجلات المشتركين</span></div>
+        <div className="owner-admin-metrics">
+          <Metric label="صحة اتصال قاعدة البيانات" value={stats?.status === "healthy" ? "سليمة" : "تحتاج فحصًا"} />
+          <Metric label="الجداول التقنية" value={stats?.tableCount ?? "غير متاح"} />
+          <Metric label="مخالفات العلاقات" value={stats?.foreignKeyViolations ?? "غير متاح"} />
+          <Metric label="الترحيلات المطبقة" value={stats?.appliedMigrationCount ?? "غير متاح"} />
+          <Metric label="زمن الاستعلام" value={typeof stats?.queryLatencyMs === "number" ? `${stats.queryLatencyMs} ms` : "غير متاح"} />
+        </div>
+      </>}
+
+      {section === "infrastructure" && <>
+        <div className="owner-admin-panel-title"><h3>البنية التحتية المقاسة</h3><span className="owner-admin-chip">قيم فعلية فقط</span></div>
+        <div className="owner-admin-metrics">
+          <Metric label="حالة قاعدة البيانات" value={stats?.status === "healthy" ? "سليمة" : stats?.status === "degraded" ? "متدهورة" : "غير متاح"} />
+          <Metric label="الجداول التقنية" value={stats?.tableCount ?? "غير متاح"} />
+          <Metric label="مخالفات العلاقات" value={stats?.foreignKeyViolations ?? "غير متاح"} />
+          <Metric label="الترحيلات المطبقة" value={stats?.appliedMigrationCount ?? "غير متاح"} />
+          <Metric label="زمن الاستعلام" value={typeof stats?.queryLatencyMs === "number" ? `${stats.queryLatencyMs} ms` : "غير متاح"} />
+        </div>
+        <h4>التخزين الخاص</h4>
+        {usage?.status === "verified" ? <div className="owner-admin-metrics"><Metric label="الأجسام المقاسة بالكامل" value={usage.objects ?? 0} />
+          <Metric label="الحجم الإجمالي" value={formatBytes(usage.bytes ?? 0)} /><Metric label="صفحات القياس" value={usage.pages ?? 0} /></div>
+          : <p className="owner-admin-alert">لا يوجد قياس كامل موثوق الآن. لا نعرض تقديرًا جزئيًا.</p>}
+      </>}
+
+      {section === "security" && <>
+        <div className="owner-admin-panel-title"><h3>الجلسات النشطة والسجل الأمني</h3><button className="owner-admin-danger" type="button" disabled={loading}
+          onClick={async () => { if (await mutate("/api/owner/admin/sessions/revoke-others", "POST", {}, "أُبطلت الجلسات الأخرى.")) await load("security"); }}>إبطال الجلسات الأخرى</button></div>
+        <h4>الجلسات</h4><div className="owner-admin-list">{sessions.map((item, index) => <article className="owner-admin-row" key={`${item.fingerprint}-${index}`}>
+          <div><strong dir="ltr">{String(item.fingerprint ?? "")}</strong><small>{item.current ? "الجلسة الحالية" : "جلسة المالك"}</small></div>
+          <span>تنتهي: {new Date(Number(item.expiresAt) * 1000).toLocaleString("ar-EG")}</span>
+          <span className={`owner-admin-state ${item.revokedAt ? "suspended" : "active"}`}>{item.revokedAt ? "مبطلة" : "صالحة"}</span>
+        </article>)}</div>
+        <h4>آخر أحداث التدقيق</h4><div className="owner-admin-list">{events.map(item => <article className="owner-admin-row" key={String(item.id)}>
+          <strong>{String(item.action)}</strong><span>{String(item.result)}</span><time>{new Date(Number(item.occurredAt) * 1000).toLocaleString("ar-EG")}</time>
+        </article>)}</div>
+      </>}
+
+      {section === "settings" && <>
+        <div className="owner-admin-panel-title"><h3>إعدادات المنصة وحالة الخدمات</h3><span className="owner-admin-chip">قراءة فقط</span></div>
+        <p className="owner-admin-ltr">Origin: {String(data?.appOrigin ?? "unavailable")}</p>
+        <div className="owner-admin-metrics">
+          <Metric label="قاعدة البيانات" value={data?.bindings && (data.bindings as Record<string, boolean>).database ? "مرتبطة" : "غير متاحة"} />
+          <Metric label="التخزين الخاص" value={data?.bindings && (data.bindings as Record<string, boolean>).privateStorage ? "مرتبط" : "غير متاح"} />
+          <Metric label="إعداد SMTP" value={data?.bindings && (data.bindings as Record<string, boolean>).smtpSecretConfigured ? "موجود (مخفي)" : "غير متاح"} />
+          {Object.entries(services ?? {}).map(([key, enabled]) => <Metric key={key} label={serviceLabels[key] ?? key} value={enabled ? "مفعّل" : "متوقف"} />)}
+        </div>
+      </>}
+
+      {section === "catalog" && <>
+        <div className="owner-admin-panel-title"><h3>مسودات الكتالوج الخاصة</h3><span className="owner-admin-chip">غير منشورة • لا أسعار أو مخزون</span></div>
+        <div className="owner-admin-forms">
+          <form className="owner-admin-form" onSubmit={createCompany}><h4>إضافة شركة</h4><label>الاسم<input name="name" maxLength={120} required /></label><button className="owner-admin-primary">حفظ كمسودة</button></form>
+          <form className="owner-admin-form" onSubmit={createCategory}><h4>إضافة تصنيف</h4><label>الاسم<input name="name" maxLength={120} required /></label><button className="owner-admin-primary">حفظ كمسودة</button></form>
+          <form className="owner-admin-form" onSubmit={createProduct}><h4>إضافة منتج خاص</h4>
+            <label>اسم المنتج<input name="name" maxLength={160} required /></label><label>وحدة البيع<input name="unitLabel" maxLength={40} required /></label>
+            <label>الوصف<textarea name="description" maxLength={1200} /></label>
+            <label>الشركة<select name="companyId" required defaultValue=""><option value="" disabled>اختر شركة</option>{(catalog?.companies ?? []).filter(item => item.state === "draft").map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            <label>التصنيف<select name="categoryId" required defaultValue=""><option value="" disabled>اختر تصنيفًا</option>{(catalog?.categories ?? []).filter(item => item.state === "draft").map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            <button className="owner-admin-primary" disabled={!catalog?.companies.length || !catalog?.categories.length}>حفظ كمسودة خاصة</button>
+          </form>
+        </div>
+        <h4>الشركات</h4><div className="owner-admin-list">{(catalog?.companies ?? []).map(item => <CatalogNameRow key={item.id} item={item} entity="companies" onSaved={() => void load("catalog")} onMutate={mutate} />)}</div>
+        <h4>التصنيفات</h4><div className="owner-admin-list">{(catalog?.categories ?? []).map(item => <CatalogNameRow key={item.id} item={item} entity="categories" onSaved={() => void load("catalog")} onMutate={mutate} />)}</div>
+        <h4>المنتجات</h4><div className="owner-admin-list">{(catalog?.products ?? []).map(item => <CatalogProductRow key={item.id} item={item} catalog={catalog} onSaved={() => void load("catalog")} onMutate={mutate} />)}</div>
+      </>}
+
+      {section === "storage" && <>
+        <div className="owner-admin-panel-title"><h3>استخدام التخزين الخاص</h3><span className="owner-admin-chip">لا تُعرض أسماء الملفات أو مفاتيحها</span></div>
+        {usage?.status === "verified" ? <div className="owner-admin-metrics"><Metric label="الأجسام المقاسة بالكامل" value={usage.objects ?? 0} />
+          <Metric label="الحجم الإجمالي" value={formatBytes(usage.bytes ?? 0)} /><Metric label="صفحات القياس" value={usage.pages ?? 0} /></div>
+          : <p className="owner-admin-alert">لا يوجد قياس كامل موثوق الآن. لا نعرض تقديرًا جزئيًا.</p>}
+      </>}
+        </div>}
+      </div>
+    </div>
+  </section>;
+}
+
+function Metric({ label, value }: { label: string; value: string | number | null }) {
+  return <article className="owner-admin-metric"><span>{label}</span><strong>{String(value ?? "غير متاح")}</strong></article>;
+}
+
+function CatalogNameRow({ item, entity, onSaved, onMutate }: {
+  item: Company; entity: "companies" | "categories"; onSaved: () => void;
+  onMutate: (path: string, method: string, body?: Record<string, unknown>, success?: string) => Promise<boolean>;
+}) {
+  const [name, setName] = useState(item.name);
+  return <form className="owner-admin-row" onSubmit={async event => {
+    event.preventDefault();
+    if (await onMutate(`/api/owner/admin/catalog/${entity}/${item.id}`, "PATCH", { name }, "حُدثت المسودة.")) onSaved();
+  }}>
+    <input aria-label="اسم المسودة" value={name} maxLength={120} required onChange={event => setName(event.target.value)} />
+    <span className={`owner-admin-state ${item.state === "draft" ? "active" : "suspended"}`}>{item.state === "draft" ? "مسودة خاصة" : "مؤرشفة"}</span>
+    {item.state === "draft" && <><button className="owner-admin-secondary">حفظ</button><button type="button" className="owner-admin-danger" onClick={async () => {
+      if (await onMutate(`/api/owner/admin/catalog/${entity}/${item.id}/archive`, "POST", {}, "أُرشفت المسودة.")) onSaved();
+    }}>أرشفة</button></>}
+  </form>;
+}
+
+function CatalogProductRow({ item, catalog, onSaved, onMutate }: {
+  item: Product; catalog: Catalog | null; onSaved: () => void;
+  onMutate: (path: string, method: string, body?: Record<string, unknown>, success?: string) => Promise<boolean>;
+}) {
+  const [name, setName] = useState(item.name);
+  const [description, setDescription] = useState(item.description);
+  const [unitLabel, setUnitLabel] = useState(item.unitLabel);
+  const [companyId, setCompanyId] = useState(item.companyId);
+  const [categoryId, setCategoryId] = useState(item.categoryId);
+  return <form className="owner-admin-product-row" onSubmit={async event => {
+    event.preventDefault();
+    if (await onMutate(`/api/owner/admin/catalog/products/${item.id}`, "PATCH", { name, description, unitLabel, companyId, categoryId }, "حُدثت مسودة المنتج.")) onSaved();
+  }}>
+    <input aria-label="اسم المنتج" value={name} maxLength={160} required onChange={event => setName(event.target.value)} />
+    <input aria-label="الوحدة" value={unitLabel} maxLength={40} required onChange={event => setUnitLabel(event.target.value)} />
+    <input aria-label="الوصف" value={description} maxLength={1200} onChange={event => setDescription(event.target.value)} />
+    <select aria-label="الشركة" value={companyId} onChange={event => setCompanyId(event.target.value)}>{(catalog?.companies ?? []).filter(row => row.state === "draft").map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select>
+    <select aria-label="التصنيف" value={categoryId} onChange={event => setCategoryId(event.target.value)}>{(catalog?.categories ?? []).filter(row => row.state === "draft").map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select>
+    <span className={`owner-admin-state ${item.state === "draft" ? "active" : "suspended"}`}>{item.state === "draft" ? "مسودة خاصة" : "مؤرشف"}</span>
+    {item.state === "draft" && <><button className="owner-admin-secondary">حفظ</button><button type="button" className="owner-admin-danger" onClick={async () => {
+      if (await onMutate(`/api/owner/admin/catalog/products/${item.id}/archive`, "POST", {}, "أُرشفت مسودة المنتج.")) onSaved();
+    }}>أرشفة</button></>}
+  </form>;
+}
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} bytes`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let size = bytes / 1024;
+  let index = 0;
+  while (size >= 1024 && index < units.length - 1) { size /= 1024; index += 1; }
+  return `${size.toFixed(1)} ${units[index]}`;
+}
+
+const serviceLabels: Record<string, string> = {
+  publicEnrollment: "التسجيل العام", directEmailRegistration: "التسجيل بالبريد", googleEnrollment: "تسجيل Google",
+  accounts: "الحسابات", orders: "الطلبات", payments: "المدفوعات",
+  delivery: "التوصيل", sms: "SMS", whatsapp: "واتساب", financial: "الخدمات المالية", googleAuth: "Google OAuth",
+};

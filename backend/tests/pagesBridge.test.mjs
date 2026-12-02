@@ -67,6 +67,17 @@ test("Pages bridge preserves disabled administration", async () => {
   assert.equal(response.status, 503);
 });
 
+test("owner administration route is server-protected and no longer falls through to a public route", async t => {
+  const { database } = databaseForTest(t);
+  const response = await onRequest({
+    request: new Request(origin + "/api/owner/admin/statistics"),
+    env: { ...env, DB: database },
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "owner_mfa_session_required" });
+  assert.match(response.headers.get("Cache-Control"), /no-store/);
+});
+
 test("Pages bridge preserves disabled WhatsApp webhook", async () => {
   const response = await call("/api/webhooks/whatsapp");
 
@@ -102,7 +113,7 @@ test("Pages functions do not intercept application assets", () => {
   assert.deepEqual(routes.exclude, []);
 });
 
-test("staging Pages routes Google start and callback on the canonical host", async t => {
+test("staging Pages keeps Google enrollment and account activation disabled", async t => {
   const config = readFileSync(new URL("../../app/wrangler.staging.toml", import.meta.url), "utf8");
   const stagingOrigin = "https://safaqat-testing.pages.dev";
   const { database } = databaseForTest(t);
@@ -115,7 +126,9 @@ test("staging Pages routes Google start and callback on the canonical host", asy
   };
   assert.equal(stagingEnv.APP_ORIGIN, stagingOrigin);
   assert.equal(stagingEnv.PENDING_REGISTRATION_ENABLED, "false");
-  assert.equal(stagingEnv.GOOGLE_PENDING_ENROLLMENT_ENABLED, "true");
+  assert.equal(stagingEnv.GOOGLE_AUTH_ENABLED, "false");
+  assert.equal(stagingEnv.GOOGLE_PENDING_ENROLLMENT_ENABLED, "false");
+  assert.equal(stagingEnv.ACCOUNTS_ENABLED, "false");
 
   const start = await onRequest({
     request: new Request(stagingOrigin + "/api/auth/google/start", {
@@ -124,36 +137,8 @@ test("staging Pages routes Google start and callback on the canonical host", asy
     }),
     env: stagingEnv,
   });
-  assert.equal(start.status, 303);
-  const authorization = new URL(start.headers.get("Location"));
-  const callbackUrl = stagingOrigin + "/api/auth/google/callback";
-  assert.equal(authorization.origin, "https://accounts.google.com");
-  assert.equal(authorization.searchParams.get("redirect_uri"), callbackUrl);
-
-  const state = authorization.searchParams.get("state");
-  const cookie = start.headers.getSetCookie()[0].split(";")[0];
-  const callback = await onRequest({
-    request: new Request(callbackUrl + "?error=access_denied&state=" + state, {
-      headers: { Cookie: cookie },
-    }),
-    env: stagingEnv,
-  });
-  assert.equal(callback.status, 303);
-  assert.equal(callback.headers.get("Location"), "/?google=failed&reason=access_denied");
-
-  const status = await onRequest({
-    request: new Request(stagingOrigin + "/api/auth/google/status"),
-    env: stagingEnv,
-  });
-  assert.equal(status.status, 401);
-  assert.deepEqual(await status.json(), { error: "google_verification_required", reason: "status_cookie" });
-
-  const disabled = await onRequest({
-    request: new Request(callbackUrl),
-    env: { ...stagingEnv, GOOGLE_AUTH_ENABLED: "false" },
-  });
-  assert.equal(disabled.status, 503);
-  assert.deepEqual(await disabled.json(), { error: "google_auth_disabled" });
+  assert.equal(start.status, 503);
+  assert.deepEqual(await start.json(), { error: "google_auth_disabled" });
 });
 
 test("production enrollment can be configured independently of account activation", async t => {
