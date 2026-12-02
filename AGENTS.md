@@ -8,8 +8,14 @@ First milestone: responsive, visually faithful Arabic RTL landing page with genu
 
 Maintain separation of UI, business logic, persistence, and deployment configuration. Use strict types, locked dependencies, validation, tests, migrations, and auditability. Protect credentials and private documents. Do not enable real orders, payments, withdrawals or identity processing until backend controls, testing and explicit approval exist.
 
-Performance is a permanent release requirement. Read and follow [`docs/SAFAQAT_PERFORMANCE_STANDARD.md`](docs/SAFAQAT_PERFORMANCE_STANDARD.md) for every implementation and review; measure route budgets, mobile behavior, memory use, and Core Web Vitals rather than relying on estimates.
+## Permanent engineering standards
 
-Security is a permanent release requirement. Read and follow [`docs/SAFAQAT_SECURITY_STANDARD.md`](docs/SAFAQAT_SECURITY_STANDARD.md); use OWASP ASVS 5.0 Level 2 as the application baseline, require stronger controls for privileged and financial actions, and block releases on failed security regression checks.
+Every change must apply **Performance First, Security First, Scalability First, Reliability First, Efficiency First, and Zero Duplication**. The linked standards below are the authoritative source for their subject; reference them instead of copying rules into new documents or interfaces. Preserve existing controls when adding functionality, measure claims, and fail closed when a required gate is unavailable.
+
+- [`docs/SAFAQAT_PERFORMANCE_STANDARD.md`](docs/SAFAQAT_PERFORMANCE_STANDARD.md) governs mobile-first performance, payload and memory budgets, caching, POS constraints, measurements, and regression checks.
+- [`docs/SAFAQAT_SECURITY_STANDARD.md`](docs/SAFAQAT_SECURITY_STANDARD.md) governs OWASP ASVS 5.0 Level 2, privileged controls, privacy/security boundaries, auditability, recovery, and security release gates.
+- [`docs/SAFAQAT_RELIABILITY_SCALABILITY_EFFICIENCY_STANDARD.md`](docs/SAFAQAT_RELIABILITY_SCALABILITY_EFFICIENCY_STANDARD.md) adds operational resilience, NOC, capacity, bounded jobs, FinOps, release/versioning, accessibility, sandbox, and canonical-tool requirements without restating the first two standards.
+
+Keep one canonical implementation, API, data source, and rule per capability. Any secondary entry must be an explicit navigation reference, not a second action or backend path. New or unfinished owner tools remain disabled or locked until their implementation and gates are validated.
 
 Do not create a new repository or switch hosting vendors. Cloudflare deployment requires compatibility validation first. Summarize exactly what changed, tests run, open issues, and next approval needed.
