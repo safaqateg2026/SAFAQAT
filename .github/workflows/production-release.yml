@@ -26,12 +26,12 @@ jobs:
       WRANGLER_SEND_METRICS: "false"
       CLOUDFLARE_ACCOUNT_ID: "359d2e7caf90f2152428bc85f743032a"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: develop
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22
+          node-version: 22.23.5
           cache: npm
           cache-dependency-path: app/package-lock.json
       - name: Verify recovered landing artwork and approved layout
@@ -57,6 +57,7 @@ jobs:
           node backend/tests/googlePhoneAuthorization.test.mjs
           node backend/tests/pagesBridge.test.mjs
           node backend/tests/ownerAuthentication.test.mjs
+          node backend/tests/ownerAdministrationApi.test.mjs
           node backend/tests/ownerBootstrapMigration.test.mjs
       - name: Cloudflare Pages static export
         working-directory: app
@@ -101,7 +102,22 @@ jobs:
               payload = json.load(response)
           if not payload.get("success") or payload.get("result", {}).get("name") != "safaqat":
               raise SystemExit("Official Cloudflare Pages project could not be verified")
-          print("Official production project and source gate configuration verified.")
+          env_vars = payload.get("result", {}).get("deployment_configs", {}).get("production", {}).get("env_vars", {})
+          actual_mismatches = []
+          for name, expected in required.items():
+              item = env_vars.get(name)
+              actual = item.get("value") if isinstance(item, dict) else item
+              if actual != expected:
+                  actual_mismatches.append(name)
+          fixture_item = env_vars.get("OWNER_TEST_FIXTURES_ENABLED")
+          fixture_value = fixture_item.get("value") if isinstance(fixture_item, dict) else fixture_item
+          if fixture_value == "true":
+              actual_mismatches.append("OWNER_TEST_FIXTURES_ENABLED")
+          if actual_mismatches:
+              raise SystemExit("Existing production environment gates do not match source: " + ", ".join(actual_mismatches))
+          if source_vars.get("OWNER_TEST_FIXTURES_ENABLED") == "true":
+              raise SystemExit("Synthetic owner fixtures must remain disabled in production source configuration")
+          print("Official production project and existing release gates verified before migration.")
           PY
       - name: Verify owner and SMTP secret bindings by name only
         working-directory: app
@@ -120,7 +136,37 @@ jobs:
         working-directory: app
         run: |
           cp wrangler.production.toml wrangler.toml
-      - name: Apply additive owner delivery tracking migration
+      - name: Capture production D1 recovery bookmark before migrations
+        working-directory: app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npx --yes wrangler@4.168.0 d1 info safaqat-production --json > "$RUNNER_TEMP/safaqat-d1-info.json"
+          npx --yes wrangler@4.168.0 d1 time-travel info safaqat-production --json > "$RUNNER_TEMP/safaqat-d1-recovery.json"
+          python3 - "$RUNNER_TEMP/safaqat-d1-info.json" "$RUNNER_TEMP/safaqat-d1-recovery.json" <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          from datetime import datetime, timezone
+
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              database = json.load(stream)
+          with open(sys.argv[2], encoding="utf-8") as stream:
+              recovery = json.load(stream)
+          bookmark = recovery.get("bookmark")
+          if database.get("name") != "safaqat-production" or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{8}){2}-[0-9a-f]{32}", str(bookmark)):
+              raise SystemExit("Production D1 recovery point could not be verified; migrations are blocked.")
+          captured = datetime.now(timezone.utc).isoformat()
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("## Production D1 recovery point (before migrations)\n\n")
+              summary.write(f"- Database: `{database['name']}` (`{database['uuid']}`)\n")
+              summary.write(f"- Captured at: `{captured}`\n")
+              summary.write(f"- Time Travel bookmark: `{bookmark}`\n")
+              summary.write(f"- Restore command: `wrangler d1 time-travel restore safaqat-production --bookmark={bookmark}`\n")
+          print("Production D1 Time Travel recovery bookmark verified and recorded in the workflow summary.")
+          PY
+      - name: Apply validated owner administration migration
         working-directory: app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

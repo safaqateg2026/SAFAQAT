@@ -90,10 +90,9 @@ test("owner dashboard requires MFA session and sensitive access stays gated unti
   assert.equal(beforeBody.owner.membershipNumber, "000000");
   assert.equal(beforeBody.security.mfaRotationRequired, true);
   assert.deepEqual(beforeBody.system, { api: "reachable", database: "reachable" });
-  assert.deepEqual(beforeBody.sections, { subscribers: false, permissions: false, statistics: false, settings: false });
+  assert.deepEqual(beforeBody.sections, { subscribers: false, permissions: false, statistics: false,
+    security: false, settings: false, catalog: false, storage: false });
   assert.equal("subscribers" in beforeBody, false);
-  assert.equal(beforeBody.services.publicRegistration, false);
-  assert.equal(beforeBody.services.financial, false);
 
   flow.setNow(startNow + 30);
   const currentCode = await calculateTotp(flow.setup.secret, Math.floor((startNow + 30) / 30));
@@ -123,7 +122,11 @@ test("owner dashboard requires MFA session and sensitive access stays gated unti
   assert.equal((await flow.call("/api/owner/dashboard", undefined, oldCookie)).status, 401);
   const after = await flow.call("/api/owner/dashboard", undefined, newCookie);
   assert.equal(after.status, 200);
-  assert.equal((await after.json()).security.mfaRotationRequired, false);
+  const afterBody = await after.json();
+  assert.equal(afterBody.security.mfaRotationRequired, false);
+  assert.deepEqual(afterBody.sections, { subscribers: true, permissions: true, statistics: true,
+    security: true, settings: true, catalog: true, storage: true });
+  assert.deepEqual(afterBody.features, { testFixtures: false });
   assert.equal(flow.sql.prepare("SELECT COUNT(*) AS count FROM administrator_owner_security_audit").get().count, 2);
   assert.deepEqual(flow.sql.prepare("PRAGMA foreign_key_check").all(), []);
 });

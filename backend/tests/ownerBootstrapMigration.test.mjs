@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
-test("0032, 0033, and 0034 preserve subscribers and add owner delivery and MFA tracking", t => {
+test("0032 through 0035 preserve subscriber data and create empty private admin tables", t => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec("PRAGMA foreign_keys=ON");
@@ -62,7 +62,15 @@ test("0032, 0033, and 0034 preserve subscribers and add owner delivery and MFA t
   const mfaState = db.prepare("SELECT rotation_required, rotated_at FROM administrator_owner_mfa_state WHERE administrator_id='000000'").get();
   assert.equal(mfaState.rotation_required, 1);
   assert.equal(mfaState.rotated_at, null);
+  const ownerBeforeAdminMigration = db.prepare("SELECT * FROM administrator_owner WHERE administrator_id='000000'").get();
+  db.exec(readFileSync(new URL("0035_owner_admin_console.sql", migrations), "utf8"));
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM owner_admin_test_subscriber_fixture").get().count, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM owner_admin_catalog_company").get().count, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM owner_admin_catalog_category").get().count, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM owner_admin_catalog_product").get().count, 0);
   assert.deepEqual(db.prepare("SELECT * FROM subscriber WHERE id='existing-consumer'").get(), before.subscriber);
   assert.deepEqual(db.prepare("SELECT * FROM subscriber_membership_identity WHERE subscriber_id='existing-consumer'").get(), before.membership);
+  assert.deepEqual(db.prepare("SELECT * FROM administrator_owner WHERE administrator_id='000000'").get(), ownerBeforeAdminMigration);
+  assert.deepEqual(db.prepare("SELECT rotation_required, rotated_at FROM administrator_owner_mfa_state WHERE administrator_id='000000'").get(), mfaState);
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
 });

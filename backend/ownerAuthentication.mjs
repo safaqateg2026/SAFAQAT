@@ -2,6 +2,7 @@ import { reserveAuthAttempt } from "./authRateLimit.mjs";
 import { sendGmailSmtpMessage } from "./providers/gmailSmtp.mjs";
 import { sendRegistrationEmailVerification } from "./providers/phoneAuthorizationEmail.mjs";
 import { readBoundedBody } from "./providers/webhookSecurity.mjs";
+import { ownerTestFixturesEnabled } from "./ownerAdminEnvironment.mjs";
 
 export const OWNER_EMAIL = "safaqat.eg2026@gmail.com";
 export const OWNER_MEMBERSHIP_NUMBER = "000000";
@@ -402,22 +403,17 @@ async function verifyLogin(env, body, now) {
 async function ownerDashboard(env, actor) {
   const state = await env.DB.prepare(`SELECT rotation_required, rotated_at FROM administrator_owner_mfa_state
     WHERE administrator_id = '000000'`).bind().first();
-  const registrationEnabled = env.GOOGLE_PUBLIC_REGISTRATION_ENABLED === "true" &&
-    env.DIRECT_EMAIL_REGISTRATION_ENABLED === "true" && env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED === "true" &&
-    env.PENDING_REGISTRATION_ENABLED === "true";
+  const administrationEnabled = actor.mfaRotationRequired === 0 && state?.rotation_required === 0;
   return json(200, {
     owner: { membershipNumber: actor.membershipNumber, sessionVerified: true, mfaVerified: Boolean(actor.mfaVerifiedAt) },
     system: { api: "reachable", database: "reachable" },
     security: { mfaRotationRequired: !state || state.rotation_required !== 0,
       mfaRotationCompletedAt: state?.rotated_at ?? null },
-    services: {
-      publicRegistration: registrationEnabled,
-      delivery: env.DELIVERY_ENABLED === "true",
-      sms: false,
-      whatsapp: false,
-      financial: false,
+    sections: {
+      subscribers: administrationEnabled, permissions: administrationEnabled, statistics: administrationEnabled,
+      security: administrationEnabled, settings: administrationEnabled, catalog: administrationEnabled, storage: administrationEnabled,
     },
-    sections: { subscribers: false, permissions: false, statistics: false, settings: false },
+    features: { testFixtures: administrationEnabled && ownerTestFixturesEnabled(env) },
   });
 }
 
