@@ -101,7 +101,7 @@ jobs:
           python3 - <<'PY'
           import re, time, urllib.request
           origin = "https://safaqat-testing.pages.dev"
-          request = urllib.request.Request(origin + "/owner/", headers={"Cache-Control": "no-cache"})
+          request = urllib.request.Request(origin + "/owner/", headers={"Cache-Control": "no-cache", "User-Agent": "curl/8.0"})
           last_error = None
           for _ in range(10):
               try:
@@ -112,7 +112,8 @@ jobs:
                   match = re.search(rb'(/_next/static/chunks/app/owner/page-[^" ]+\.js)', page)
                   if not match:
                       raise RuntimeError("owner application chunk was not referenced")
-                  with urllib.request.urlopen(origin + match.group(1).decode(), timeout=20) as response:
+                  chunk_request = urllib.request.Request(origin + match.group(1).decode(), headers={"User-Agent": "curl/8.0"})
+                  with urllib.request.urlopen(chunk_request, timeout=20) as response:
                       owner_chunk = response.read()
                   if "رصد الأنماط التشغيلية".encode() not in owner_chunk:
                       raise RuntimeError("canonical owner chunk does not contain the operational learning UI")
