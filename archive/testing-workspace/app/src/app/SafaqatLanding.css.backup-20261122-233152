@@ -1,0 +1,76 @@
+/* SAFAQAT approved identity: responsive real controls over the original warehouse. */
+.safaqat-landing,.safaqat-landing *{box-sizing:border-box}
+.safaqat-landing{position:relative;isolation:isolate;min-height:100vh;min-height:100dvh;width:100%;overflow-x:hidden;color:#fff;background:#260035 url('/images/warehouse-flex.png') center center/cover no-repeat;font-family:Tahoma,Arial,sans-serif}
+.safaqat-landing::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,rgba(35,0,48,.04),transparent 38%,rgba(36,0,48,.2) 100%)}
+.safaqat-content{width:min(100% - 28px,600px);min-height:100vh;min-height:100dvh;margin:auto;padding:clamp(10px,2dvh,24px) 0 max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(5px,1.05dvh,12px)}
+.safaqat-brand,.safaqat-cart{width:100%;display:flex;justify-content:center;align-items:center;flex:0 0 auto;min-height:0}
+.safaqat-brand img{display:block;width:min(86%,440px);max-height:clamp(155px,27dvh,275px);height:auto;object-fit:contain;filter:drop-shadow(0 0 10px #eb00ed70)}
+.safaqat-cart{margin-top:clamp(-12px,-1dvh,-4px);margin-bottom:clamp(-10px,-.7dvh,-2px)}
+.safaqat-cart img{display:block;width:min(82%,410px);max-height:clamp(145px,27dvh,285px);height:auto;object-fit:contain;filter:drop-shadow(0 0 12px #d900ed77)}
+.safaqat-actions{width:min(100%,520px);display:grid;gap:clamp(8px,1.2dvh,13px)}
+.safaqat-actions button{cursor:pointer;font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .18s ease,filter .18s ease}
+.safaqat-actions button:hover{filter:brightness(1.13)}.safaqat-actions button:active{transform:scale(.975)}.safaqat-actions button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.safaqat-start{min-height:clamp(56px,7.3dvh,78px);display:flex;justify-content:center;align-items:center;gap:clamp(12px,4vw,26px);border:2px solid #fff3a3;border-radius:999px;color:#670087;background:linear-gradient(180deg,#fff433 0%,#ffdf00 27%,#ffac00 82%,#f97c00 100%);box-shadow:inset 0 2px 4px #fff9, inset 0 -4px 3px #e77000,0 0 14px #ffc6008a,0 5px 8px #18001b9e;font-size:clamp(25px,5.6vw,39px);font-weight:900;text-shadow:0 1px #fff6}
+.safaqat-start-arrow{width:clamp(38px,8vw,52px);height:clamp(38px,8vw,52px);display:grid;place-items:center;border-radius:50%;color:white;background:radial-gradient(circle at 30% 20%,#c528e9,#6e008b 60%,#380052);box-shadow:inset 0 2px 3px #fff7,0 2px 5px #330042;border:1px solid #e3a2ff}
+.safaqat-start-arrow svg{width:62%;height:62%}
+.safaqat-roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(8px,2vw,14px)}
+.safaqat-role{min-width:0;min-height:clamp(99px,12.3dvh,135px);display:flex;flex-direction:column;justify-content:center;align-items:center;padding:8px 4px;border:2px solid #ff9af8;border-radius:clamp(18px,4vw,25px);color:#fff;background:linear-gradient(155deg,#ad04cb 0%,#57006f 36%,#290039 85%);box-shadow:inset 0 2px 10px #ff9fff60,inset 0 -4px 8px #1a0026,0 0 10px #fc00f5a8,0 3px 8px #12001e}
+.safaqat-role-icon{width:clamp(29px,6.4vw,44px);height:clamp(29px,6.4vw,44px);color:#ffd44a;filter:drop-shadow(0 0 4px #ffab00)}
+.safaqat-role strong{font-size:clamp(21px,4.7vw,31px);font-weight:900;line-height:1.12}.safaqat-role small{font-size:clamp(11px,2.5vw,16px);font-weight:700;line-height:1.45}
+.safaqat-download{min-height:clamp(82px,10dvh,110px);min-width:0;display:flex;align-items:center;justify-content:space-around;gap:clamp(8px,2vw,16px);padding:10px clamp(12px,3vw,22px);border:2px solid #ffa5ff;border-radius:clamp(20px,4vw,28px);color:#fff;background:linear-gradient(160deg,#a100c6 0%,#58006c 45%,#29003c 100%);box-shadow:inset 0 2px 12px #f9a5ff65,inset 0 -4px 8px #20002a,0 0 13px #ed00f0a8,0 3px 8px #18001d}
+.safaqat-download-arrow{flex:0 0 auto;width:clamp(37px,8vw,58px);height:clamp(37px,8vw,58px);color:#ffd400;filter:drop-shadow(0 2px 3px #300044)}
+.safaqat-download-text{min-width:0;display:flex;flex-direction:column;align-items:center;text-align:center;line-height:1.2}
+.safaqat-download-text strong{font-size:clamp(20px,5vw,32px);font-weight:900;white-space:nowrap}.safaqat-download-text small{font-size:clamp(11px,2.8vw,17px);font-weight:800;color:#ffe100;white-space:nowrap;margin-top:4px}
+.safaqat-download-phone{flex:0 0 auto;width:clamp(35px,7.5vw,55px);height:clamp(35px,7.5vw,55px);color:#fff}
+.safaqat-overlay{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:20px;background:#16001bdf}.safaqat-dialog{position:relative;width:min(100%,420px);max-height:90dvh;overflow-y:auto;border:2px solid #f7b600;border-radius:24px;background:#400057;color:#fff;padding:32px 22px 24px;text-align:center;box-shadow:0 0 32px #ff00e4aa}.safaqat-dialog h2{margin:0 0 14px;font-size:24px}.safaqat-dialog p{margin:0;line-height:1.8}.safaqat-close{position:absolute;left:12px;top:8px;border:0;background:transparent;color:#fff;font-size:30px;cursor:pointer}
+@media(min-width:850px){.safaqat-landing{background-position:center 45%}.safaqat-content{width:min(100% - 48px,620px)}.safaqat-brand img{max-height:24dvh}.safaqat-cart img{max-height:26dvh}.safaqat-actions{width:min(100%,520px)}}
+@media(max-height:740px){.safaqat-content{justify-content:flex-start;gap:6px;padding-top:8px}.safaqat-brand img{max-height:24dvh}.safaqat-cart img{max-height:25dvh}.safaqat-start{min-height:51px}.safaqat-role{min-height:88px}.safaqat-download{min-height:72px}}
+@media(max-width:350px){.safaqat-content{width:calc(100% - 18px)}.safaqat-download{gap:4px;padding-inline:8px}.safaqat-download-text strong{font-size:19px}.safaqat-download-text small{font-size:10px}.safaqat-role small{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.safaqat-actions button{transition:none}}
+
+
+/* Unified phone layout. Desktop styles above remain unchanged. */
+@media (max-width: 849px) {
+  .safaqat-landing { min-height: 100svh; min-height: 100dvh; background-position: center center; }
+  .safaqat-content {
+    width: min(calc(100% - 28px), 500px);
+    min-height: 100svh; min-height: 100dvh;
+    height: auto;
+    padding: clamp(12px, 2.5dvh, 28px) 0 max(16px, env(safe-area-inset-bottom));
+    display: flex; flex-direction: column;
+    justify-content: center; align-items: center;
+    gap: clamp(6px, 1.2dvh, 14px);
+  }
+  .safaqat-brand, .safaqat-cart { width: 100%; flex: 0 0 auto; margin: 0; overflow: visible; }
+  .safaqat-brand { height: clamp(180px, 29dvh, 315px); }
+  .safaqat-cart { height: clamp(185px, 30dvh, 330px); }
+  .safaqat-brand img, .safaqat-cart img {
+    width: 100%; height: 100%; max-width: none; max-height: none;
+    object-fit: contain; object-position: center center;
+  }
+  .safaqat-actions { width: 100%; flex: 0 0 auto; gap: clamp(9px, 1.2dvh, 14px); }
+  .safaqat-start { min-height: clamp(60px, 7.2dvh, 78px); font-size: clamp(25px, 6.6vw, 37px); }
+  .safaqat-start-arrow { width: clamp(38px, 9vw, 50px); height: clamp(38px, 9vw, 50px); }
+  .safaqat-roles { gap: clamp(9px, 2.5vw, 14px); }
+  .safaqat-role { min-height: clamp(96px, 11.5dvh, 126px); padding: 8px 3px; }
+  .safaqat-role-icon { width: clamp(31px, 8vw, 43px); height: clamp(31px, 8vw, 43px); }
+  .safaqat-role strong { font-size: clamp(22px, 5.6vw, 30px); }
+  .safaqat-role small { font-size: clamp(11px, 2.9vw, 15px); }
+  .safaqat-download { min-height: clamp(78px, 9.2dvh, 105px); padding-inline: 10px; }
+  .safaqat-download-text strong { font-size: clamp(20px, 5.3vw, 29px); }
+  .safaqat-download-text small { font-size: clamp(10px, 2.65vw, 15px); }
+  .safaqat-download-arrow, .safaqat-download-phone { width: clamp(33px, 8vw, 48px); height: clamp(33px, 8vw, 48px); }
+}
+@media (max-width: 849px) and (max-height: 820px) {
+  .safaqat-content { justify-content: flex-start; gap: 7px; padding-top: 12px; }
+  .safaqat-brand { height: clamp(160px, 27dvh, 230px); }
+  .safaqat-cart { height: clamp(165px, 28dvh, 240px); }
+  .safaqat-start { min-height: 54px; }
+  .safaqat-role { min-height: 86px; }
+  .safaqat-download { min-height: 72px; }
+}
+@media (max-width: 849px) and (orientation: landscape) {
+  .safaqat-content { justify-content: flex-start; padding-block: 14px; }
+  .safaqat-brand { height: 170px; }
+  .safaqat-cart { height: 175px; }
+}

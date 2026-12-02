@@ -1,0 +1,28 @@
+"use client";
+import { useEffect, useState } from "react";
+import "./SafaqatLanding.css";
+type Choice = "buyer" | "supplier" | null;
+type InstallPrompt = Event & {prompt: () => Promise<void>;userChoice: Promise<{outcome: "accepted" | "dismissed"}>};
+export default function SafaqatLanding() {
+ const [choice,setChoice]=useState<Choice>(null);
+ const [installPrompt,setInstallPrompt]=useState<InstallPrompt|null>(null);
+ const [installHelp,setInstallHelp]=useState(false);
+ useEffect(()=>{const onInstall=(e:Event)=>{e.preventDefault();setInstallPrompt(e as InstallPrompt)};window.addEventListener("beforeinstallprompt",onInstall);return ()=>window.removeEventListener("beforeinstallprompt",onInstall)},[]);
+ async function install(){if(!installPrompt){setInstallHelp(true);return;}await installPrompt.prompt();await installPrompt.userChoice;setInstallPrompt(null)}
+ const close=()=>{setChoice(null);setInstallHelp(false)};
+ return <main className="safaqat-landing" lang="ar" dir="rtl">
+  <div className="safaqat-content">
+   <header className="safaqat-brand"><img src="/images/brand-original.png" alt="SAFAQAT صفقات — كل الجملة في مكان واحد" /></header>
+   <div className="safaqat-cart"><img src="/images/cart-original.png" alt="عربة صفقات الذهبية" /></div>
+   <div className="safaqat-actions">
+    <button className="safaqat-start" onClick={()=>setChoice("buyer")}>ابدأ الآن <span aria-hidden="true">➜</span></button>
+    <div className="safaqat-roles">
+     <button onClick={()=>setChoice("buyer")}><span className="safaqat-role-icon" aria-hidden="true">🏪</span><strong>مشتري</strong><small>صاحب محل / تاجر</small></button>
+     <button onClick={()=>setChoice("supplier")}><span className="safaqat-role-icon" aria-hidden="true">🏭</span><strong>مورد</strong><small>جملة / مصنع / موزع</small></button>
+    </div>
+    <button className="safaqat-download" onClick={install}><span className="safaqat-download-icon" aria-hidden="true">⬇</span><span><strong>تحميل التطبيق</strong><small>تثبيت صفقات على هاتفك</small></span><span className="safaqat-free">مجاني</span></button>
+   </div>
+  </div>
+  {(choice||installHelp)&&<div className="safaqat-overlay" onClick={close}><section className="safaqat-dialog" role="dialog" aria-modal="true" aria-label="صفقات" onClick={e=>e.stopPropagation()}><button className="safaqat-close" aria-label="إغلاق" onClick={close}>×</button>{installHelp?<><h2>تثبيت صفقات</h2><p>من قائمة المتصفح اختر «إضافة إلى الشاشة الرئيسية» أو «تثبيت التطبيق» إذا كان الخيار متاحًا.</p></>:<><h2>{choice==="buyer"?"حساب مشتري":"حساب مورد"}</h2><p>هذه واجهة تجريبية. ربط الحسابات يتم لاحقًا وفق قواعد مشروع صفقات المعتمدة.</p></>}</section></div>}
+ </main>
+}

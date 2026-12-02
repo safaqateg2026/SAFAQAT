@@ -1,0 +1,100 @@
+.safaqat-landing { min-height: 100dvh; background: #260032; display: flex; justify-content: center; align-items: flex-start; overflow-x: hidden; }
+.safaqat-artboard { position: relative; width: min(100%, 857px); aspect-ratio: 857 / 1536; flex: none; }
+.safaqat-art { display: block; width: 100%; height: 100%; object-fit: contain; }
+.safaqat-hit { position: absolute; display: block; border: 0; background: transparent; cursor: pointer; touch-action: manipulation; border-radius: 12%; }
+.safaqat-hit:focus-visible { outline: 3px solid white; outline-offset: -3px; }
+.safaqat-hit.start { left: 8.8%; top: 56.7%; width: 82.6%; height: 8.8%; }
+.safaqat-hit.buyer { left: 3.9%; top: 67.6%; width: 45.6%; height: 13.4%; }
+.safaqat-hit.supplier { left: 50.6%; top: 67.6%; width: 45.8%; height: 13.4%; }
+.safaqat-hit.download { left: 2.6%; top: 83.4%; width: 95.4%; height: 12.5%; }
+.safaqat-overlay { position: fixed; inset: 0; z-index: 100; background: #16001bd9; display: grid; place-items: center; padding: 20px; }
+.safaqat-dialog { position: relative; width: min(100%, 420px); border: 2px solid #f7b600; border-radius: 24px; background: #400057; color: white; padding: 32px 22px 24px; text-align: center; box-shadow: 0 0 32px #ff00e4aa; font-family: system-ui, sans-serif; }
+.safaqat-dialog h2 { margin: 0 0 14px; font-size: 24px; }
+.safaqat-dialog p { line-height: 1.8; margin: 0; }
+.safaqat-close { position: absolute; left: 12px; top: 8px; border: 0; background: transparent; color: white; font-size: 30px; cursor: pointer; }
+@media (min-width: 858px) { .safaqat-landing { padding: 0 12px; } }
+
+/* SAFAQAT responsive landing adjustments */
+
+.safaqat-landing {
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #260032;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  overflow-x: clip;
+}
+
+.safaqat-artboard {
+  position: relative;
+  width: min(100%, 857px);
+  aspect-ratio: 857 / 1536;
+  flex: none;
+  margin-inline: auto;
+}
+
+.safaqat-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.safaqat-hit {
+  position: absolute;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.safaqat-hit.start {
+  left: 8.8%;
+  top: 56.7%;
+  width: 82.6%;
+  height: 8.8%;
+}
+
+.safaqat-hit.buyer {
+  left: 3.9%;
+  top: 67.6%;
+  width: 45.6%;
+  height: 13.4%;
+}
+
+.safaqat-hit.supplier {
+  left: 50.6%;
+  top: 67.6%;
+  width: 45.8%;
+  height: 13.4%;
+}
+
+.safaqat-hit.download {
+  left: 2.6%;
+  top: 83.4%;
+  width: 95.4%;
+  height: 12.5%;
+}
+
+.safaqat-hit:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+
+@media (max-width: 480px) {
+  .safaqat-artboard {
+    width: 100%;
+  }
+}
+
+@media (min-width: 858px) {
+  .safaqat-landing {
+    padding-inline: 16px;
+  }
+}
+

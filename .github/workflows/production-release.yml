@@ -57,6 +57,7 @@ jobs:
           node backend/tests/googlePhoneAuthorization.test.mjs
           node backend/tests/pagesBridge.test.mjs
           node backend/tests/ownerAuthentication.test.mjs
+          node backend/tests/ownerAdministrationApi.test.mjs
           node backend/tests/ownerBootstrapMigration.test.mjs
       - name: Cloudflare Pages static export
         working-directory: app
