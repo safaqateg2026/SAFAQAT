@@ -8,4 +8,6 @@ First milestone: responsive, visually faithful Arabic RTL landing page with genu
 
 Maintain separation of UI, business logic, persistence, and deployment configuration. Use strict types, locked dependencies, validation, tests, migrations, and auditability. Protect credentials and private documents. Do not enable real orders, payments, withdrawals or identity processing until backend controls, testing and explicit approval exist.
 
+Performance is a permanent release requirement. Read and follow [`docs/SAFAQAT_PERFORMANCE_STANDARD.md`](docs/SAFAQAT_PERFORMANCE_STANDARD.md) for every implementation and review; measure route budgets, mobile behavior, memory use, and Core Web Vitals rather than relying on estimates.
+
 Do not create a new repository or switch hosting vendors. Cloudflare deployment requires compatibility validation first. Summarize exactly what changed, tests run, open issues, and next approval needed.
