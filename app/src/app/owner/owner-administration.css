@@ -46,6 +46,7 @@
 .owner-admin-search{display:grid;gap:7px;color:#f0cf79;font-size:14px;font-weight:800}
 .owner-admin-search input{width:100%;min-width:0;min-height:44px;border:1px solid #bd9c52;border-radius:10px;background:#fff;color:#24112b;padding:9px 11px;font:inherit;font-weight:400}
 .owner-admin-module-list{display:grid;gap:7px;max-height:min(70vh,740px);overflow-y:auto;overscroll-behavior:contain;padding-inline-end:3px;scrollbar-color:#d6a943 #32103d}
+.owner-admin-navigation-group{display:grid;gap:6px;min-width:0}
 .owner-admin-module-button{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;min-height:54px;padding:7px 9px;border:1px solid #604667;border-radius:11px;background:#27102f;color:#eee3f0;text-align:start;font:inherit;cursor:pointer}
 .owner-admin-module-button:hover{border-color:#a88945;background:#32143d}
 .owner-admin-module-button.selected{border-color:#efcf77;background:linear-gradient(115deg,#4a2c24,#321344);box-shadow:inset -3px 0 #efcf77,0 0 12px #d1a7431c}
@@ -55,14 +56,23 @@
 .owner-admin-module-name{display:grid;gap:2px;min-width:0}.owner-admin-module-name strong{font-size:14px;line-height:1.35;overflow-wrap:anywhere}.owner-admin-module-name small{color:#c5b3cb;font-size:10px;line-height:1.3;text-align:start;overflow-wrap:anywhere}
 .owner-admin-module-status{display:inline-flex;align-items:center;justify-content:center;min-height:25px;padding:4px 8px;border:1px solid #6c5474;border-radius:999px;background:#28152e;color:#ddd0e2;font-size:11px;font-weight:800;white-space:nowrap}
 .owner-admin-module-status.available{border-color:#00a86b;background:#103628;color:#c8ffe2}.owner-admin-module-status.development{border-color:#b48d3e;background:#362b17;color:#ffe4a0}.owner-admin-module-status.locked{border-color:#a85d5d;background:#3a1821;color:#ffd5d5}
+.owner-admin-tool-list{display:grid;gap:5px;padding-inline-start:13px;border-inline-start:1px solid #80684b;margin-inline-start:12px}
+.owner-admin-tool-button{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:7px;width:100%;min-height:44px;padding:6px 8px;border:1px solid #503a59;border-radius:9px;background:#21102a;color:#eee3f0;text-align:start;font:inherit;cursor:pointer}
+.owner-admin-tool-button:hover:not(:disabled){border-color:#a88945;background:#32143d}
+.owner-admin-tool-button.selected{border-color:#efcf77;background:#372541;box-shadow:inset -2px 0 #efcf77}
+.owner-admin-tool-button:disabled{opacity:.66;cursor:not-allowed}
+.owner-admin-tool-button:focus-visible{outline:2px solid #ffe08a;outline-offset:2px}
+.owner-admin-tool-icon{display:grid;place-items:center;width:22px;height:22px;border:1px solid #80684b;border-radius:7px;color:#f0cf79;font-size:14px}
+.owner-admin-tool-label{display:grid;gap:2px;min-width:0}.owner-admin-tool-label strong{font-size:12px;line-height:1.35;overflow-wrap:anywhere}.owner-admin-tool-label small{color:#bba9c2;font-size:9px;line-height:1.3;overflow-wrap:anywhere}
 .owner-admin-main-panel{display:grid;gap:14px;min-width:0}
 .owner-admin-active-title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #604667;padding:2px 0 12px}
 .owner-admin-active-title h3{margin:0;color:#f0cf79;font-size:clamp(20px,3vw,26px)}
 .owner-admin-active-title .owner-admin-eyebrow{margin:0 0 4px}
+.owner-admin-active-tool{margin:5px 0 0;color:#d8c9dd;font-size:13px}
 .owner-admin-module-message,.owner-admin-membership-card{display:grid;gap:10px;align-content:start;min-height:175px;padding:clamp(16px,3vw,24px);border:1px solid #604667;border-radius:15px;background:linear-gradient(145deg,#2b1234,#21102a)}
 .owner-admin-module-message strong{font-size:19px;color:#ffe4a0}.owner-admin-module-message p,.owner-admin-module-message span,.owner-admin-membership-card p{margin:0;color:#ddcfe1;line-height:1.8}
 .owner-admin-module-message.locked{border-color:#8b4b53;background:linear-gradient(145deg,#341d2c,#21102a)}.owner-admin-module-message.development{border-color:#806736}
 .owner-admin-membership-card h4{margin:0;color:#e2d6e6}.owner-admin-membership-card>strong{color:#f2d477;font-size:clamp(28px,5vw,38px);letter-spacing:.08em}.owner-admin-membership-card .owner-admin-module-status{width:fit-content}
 .owner-admin-no-results{padding:12px}
-@media(max-width:850px){.owner-admin-module-layout{grid-template-columns:minmax(0,1fr)}.owner-admin-navigation{position:static}.owner-admin-module-list{grid-template-columns:repeat(2,minmax(0,1fr));max-height:310px}.owner-admin-module-button{grid-template-columns:25px minmax(0,1fr);grid-template-areas:"number name" "status status";align-content:center}.owner-admin-module-number{grid-area:number}.owner-admin-module-name{grid-area:name}.owner-admin-module-status{grid-area:status;justify-self:start;margin-inline-start:33px}}
+@media(max-width:850px){.owner-admin-module-layout{grid-template-columns:minmax(0,1fr)}.owner-admin-navigation{position:static}.owner-admin-module-list{grid-template-columns:minmax(0,1fr);max-height:360px}.owner-admin-module-button{grid-template-columns:25px minmax(0,1fr) auto;grid-template-areas:"number name status";align-content:center}.owner-admin-module-number{grid-area:number}.owner-admin-module-name{grid-area:name}.owner-admin-module-button>.owner-admin-module-status{grid-area:status;justify-self:end;margin:0}.owner-admin-tool-button{grid-template-columns:24px minmax(0,1fr) auto}}
 @media(max-width:420px){.owner-admin{padding:12px;border-radius:15px}.owner-admin-module-list{gap:6px}.owner-admin-module-button{gap:5px;padding:7px}.owner-admin-module-name strong{font-size:12px}.owner-admin-module-name small{font-size:9px}.owner-admin-module-status{font-size:10px}}

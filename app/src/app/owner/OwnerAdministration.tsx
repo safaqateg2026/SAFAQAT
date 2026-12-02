@@ -5,7 +5,8 @@ import "./owner-administration.css";
 
 type Section = "subscribers" | "permissions" | "statistics" | "security" | "settings" | "catalog" | "storage" | "infrastructure" | "memberships";
 type ModuleStatus = "available" | "development" | "locked";
-type OwnerModule = { id: string; title: string; english: string; status: ModuleStatus; section?: Section; detail?: string };
+type OwnerTool = { id: string; title: string; english: string; icon: string; status: ModuleStatus; section?: Section; detail?: string };
+type OwnerModule = { id: string; title: string; english: string; icon: string; status: ModuleStatus; section?: Section; detail?: string; tools: OwnerTool[] };
 type TestSubscriber = { id: string; role: string; displayName: string; state: "active" | "suspended"; createdAt: number; updatedAt: number };
 type Company = { id: string; name: string; state: "draft" | "archived"; createdAt: number; updatedAt: number };
 type Category = Company;
@@ -14,31 +15,164 @@ type Catalog = { companies: Company[]; categories: Category[]; products: Product
 type Grant = { permission: string; label: string; granted: boolean };
 type ApiData = Record<string, unknown>;
 
+const tool = (id: string, title: string, english: string, icon: string, status: ModuleStatus, section?: Section, detail?: string): OwnerTool => ({ id, title, english, icon, status, section, detail });
+const moduleItem = (id: string, title: string, english: string, icon: string, status: ModuleStatus, tools: OwnerTool[], section?: Section, detail?: string): OwnerModule => ({ id, title, english, icon, status, tools, section, detail });
 const modules: OwnerModule[] = [
-  { id: "dashboard", title: "لوحة المعلومات", english: "Dashboard", status: "available", section: "statistics" },
-  { id: "subscribers", title: "المشتركون", english: "Subscribers", status: "available", section: "subscribers", detail: "بيانات اصطناعية معزولة فقط؛ لا تُعرض سجلات المشتركين الحقيقية." },
-  { id: "administrators", title: "المديرون والصلاحيات", english: "Administrators and permissions", status: "available", section: "permissions" },
-  { id: "catalog", title: "كتالوج المنتجات", english: "Product catalog", status: "available", section: "catalog" },
-  { id: "storefronts", title: "واجهات المتاجر", english: "Storefronts", status: "development" },
-  { id: "orders", title: "الطلبات", english: "Orders", status: "locked", detail: "الطلبات التجارية متوقفة حتى اعتماد متطلبات التشغيل والقانون." },
-  { id: "flash-deals", title: "العروض السريعة", english: "Flash deals", status: "development" },
-  { id: "sales-representatives", title: "مندوبو مبيعات الشركات", english: "Company sales representatives", status: "development" },
-  { id: "delivery", title: "التوصيل", english: "Delivery", status: "locked", detail: "خدمة التوصيل مقفلة حتى اعتماد قواعدها القانونية والتشغيلية." },
-  { id: "finance", title: "المالية", english: "Finance", status: "locked", detail: "الخدمات المالية والمعاملات غير مفعلة." },
-  { id: "advertising", title: "الإعلانات", english: "Advertising", status: "development" },
-  { id: "notifications", title: "الإشعارات", english: "Notifications", status: "development" },
-  { id: "memberships", title: "العضويات", english: "Memberships", status: "available", section: "memberships", detail: "يعرض هذا القسم عضوية المالك فقط." },
-  { id: "disputes", title: "النزاعات", english: "Disputes", status: "locked", detail: "معالجة النزاعات التجارية متوقفة مع خدمات الطلبات." },
-  { id: "support", title: "دعم العملاء", english: "Customer support", status: "development" },
-  { id: "analytics", title: "التحليلات", english: "Analytics", status: "development" },
-  { id: "cloud-pos", title: "نقاط البيع السحابية", english: "Cloud POS", status: "development" },
-  { id: "geography", title: "التوزيع الجغرافي", english: "Geographic distribution", status: "development" },
-  { id: "security", title: "الأمان", english: "Security", status: "available", section: "security" },
-  { id: "infrastructure", title: "البنية التحتية", english: "Infrastructure", status: "available", section: "infrastructure" },
-  { id: "archive", title: "الأرشيف", english: "Archive", status: "locked", detail: "الوصول إلى بيانات وأدلة المشتركين مقيد حتى اكتمال الموافقات القانونية." },
-  { id: "policies", title: "السياسات والتراخيص", english: "Policies and licenses", status: "locked", detail: "النشر والإدارة مقيدان حتى اعتماد السياسات والمتطلبات القانونية." },
-  { id: "settings", title: "إعدادات المنصة", english: "Platform settings", status: "available", section: "settings" },
-  { id: "ai-assistant", title: "المساعد الذكي", english: "AI assistant", status: "development" },
+  moduleItem("dashboard", "لوحة المعلومات", "Dashboard", "⌂", "available", [
+    tool("dashboard-overview", "ملخص النظام", "System overview", "▦", "available", "statistics"),
+    tool("dashboard-activity", "النشاط الإداري", "Administrative activity", "◷", "development"),
+    tool("dashboard-capacity", "مركز الأداء", "Performance Center", "◉", "development", undefined, "سيظهر عند توافر قياسات أداء موثقة ومصدرها وفترتها الزمنية."),
+  ], "statistics"),
+  moduleItem("subscribers", "المشتركون", "Subscribers", "♙", "available", [
+    tool("subscribers-test-fixtures", "سجلات اختبار معزولة", "Isolated test records", "▧", "available", "subscribers", "بيانات اصطناعية معزولة فقط؛ لا تُعرض سجلات المشتركين الحقيقية."),
+    tool("subscribers-verification", "حالة التحقق", "Verification status", "✓", "locked", undefined, "عرض بيانات المشتركين مؤجل حتى اكتمال الموافقات القانونية."),
+    tool("subscribers-memberships", "سجلات العضوية", "Membership records", "♛", "locked"),
+    tool("subscribers-export", "تصدير السجلات", "Record export", "⇩", "locked"),
+  ], "subscribers", "بيانات اصطناعية معزولة فقط؛ لا تُعرض سجلات المشتركين الحقيقية."),
+  moduleItem("administrators", "المديرون والصلاحيات", "Administrators and permissions", "⚿", "available", [
+    tool("administrators-role-grants", "الأدوار والصلاحيات", "Roles and permissions", "⚿", "available", "permissions"),
+    tool("administrators-access-review", "مراجعة الوصول", "Access review", "✓", "available", "permissions"),
+    tool("administrators-change-history", "سجل تغييرات الصلاحيات", "Permission change history", "◷", "available", "permissions"),
+  ], "permissions"),
+  moduleItem("catalog", "كتالوج المنتجات", "Product catalog", "▤", "available", [
+    tool("catalog-companies", "الشركات", "Companies", "▦", "available", "catalog"),
+    tool("catalog-categories", "التصنيفات", "Categories", "▤", "available", "catalog"),
+    tool("catalog-products", "مسودات المنتجات", "Product drafts", "▣", "available", "catalog"),
+    tool("catalog-publication", "مراجعة النشر", "Publication review", "⇧", "locked"),
+  ], "catalog"),
+  moduleItem("storefronts", "واجهات المتاجر", "Storefronts", "▣", "development", [
+    tool("storefront-directory", "دليل الواجهات", "Storefront directory", "▣", "development"),
+    tool("storefront-review", "مراجعة العرض", "Storefront review", "✓", "development"),
+    tool("storefront-branding", "إعدادات المظهر", "Appearance settings", "✦", "development"),
+  ]),
+  moduleItem("orders", "الطلبات", "Orders", "▧", "locked", [
+    tool("orders-search", "البحث في الطلبات", "Order search", "⌕", "locked"),
+    tool("orders-lifecycle", "حالات الطلب", "Order lifecycle", "↻", "locked"),
+    tool("orders-split", "طلبات الموردين", "Supplier orders", "⇄", "locked"),
+    tool("orders-review", "مراجعة الطلبات", "Order review", "✓", "locked"),
+  ], undefined, "الطلبات التجارية متوقفة حتى اعتماد متطلبات التشغيل والقانون."),
+  moduleItem("flash-deals", "العروض السريعة", "Flash deals", "✦", "development", [
+    tool("flash-deals-builder", "منشئ الحملات", "Campaign builder", "✦", "development"),
+    tool("flash-deals-schedule", "الجدولة", "Scheduling", "◷", "development"),
+    tool("flash-deals-eligibility", "قواعد الأهلية", "Eligibility rules", "✓", "development"),
+    tool("flash-deals-results", "نتائج العروض", "Deal results", "▥", "development"),
+  ]),
+  moduleItem("sales-representatives", "مندوبو مبيعات الشركات", "Company sales representatives", "♧", "development", [
+    tool("sales-representatives-directory", "دليل المندوبين", "Representative directory", "♧", "development"),
+    tool("sales-representatives-assignment", "توزيع الشركات", "Company assignments", "⇄", "development"),
+    tool("sales-representatives-coverage", "نطاق التغطية", "Coverage areas", "⌖", "development"),
+    tool("sales-representatives-performance", "متابعة الأداء", "Performance review", "▥", "development"),
+  ]),
+  moduleItem("delivery", "التوصيل", "Delivery", "➤", "locked", [
+    tool("delivery-coverage", "نطاقات التوصيل", "Delivery coverage", "⌖", "locked"),
+    tool("delivery-assignments", "تعيين الشحنات", "Shipment assignments", "⇄", "locked"),
+    tool("delivery-tracking", "متابعة التسليم", "Delivery tracking", "◷", "locked"),
+    tool("delivery-device-diagnostics", "تشخيص أجهزة التوصيل", "Courier device diagnostics", "⌕", "locked"),
+  ], undefined, "خدمة التوصيل مقفلة حتى اعتماد قواعدها القانونية والتشغيلية."),
+  moduleItem("finance", "المالية", "Finance", "¤", "locked", [
+    tool("finance-ledger", "دفتر الحركات", "Ledger", "▤", "locked"),
+    tool("finance-commissions", "العمولات", "Commissions", "٪", "locked"),
+    tool("finance-settlements", "التسويات", "Settlements", "⇄", "locked"),
+    tool("finance-reconciliation", "المطابقة المالية", "Reconciliation", "✓", "locked"),
+  ], undefined, "الخدمات المالية والمعاملات غير مفعلة."),
+  moduleItem("advertising", "الإعلانات", "Advertising", "◉", "development", [
+    tool("advertising-campaigns", "الحملات", "Campaigns", "◉", "development"),
+    tool("advertising-placement", "مواضع العرض", "Placements", "▦", "development"),
+    tool("advertising-approvals", "مراجعة الإعلانات", "Ad review", "✓", "development"),
+    tool("advertising-reporting", "تقارير الإعلانات", "Advertising reports", "▥", "development"),
+  ]),
+  moduleItem("notifications", "الإشعارات", "Notifications", "◌", "development", [
+    tool("notifications-templates", "قوالب الرسائل", "Message templates", "▤", "development"),
+    tool("notifications-delivery", "حالة الإرسال", "Delivery status", "➤", "development"),
+    tool("notifications-preferences", "تفضيلات الإشعار", "Notification preferences", "⚙", "development"),
+  ]),
+  moduleItem("memberships", "العضويات", "Memberships", "♛", "available", [
+    tool("memberships-owner-card", "بطاقة عضوية المالك", "Owner membership card", "♛", "available", "memberships", "يعرض هذا القسم عضوية المالك فقط."),
+    tool("memberships-subscriber-search", "البحث عن العضويات", "Membership search", "⌕", "locked"),
+    tool("memberships-tiers", "مستويات العضوية", "Membership tiers", "▤", "development"),
+    tool("memberships-history", "سجل العضويات", "Membership history", "◷", "locked"),
+  ], "memberships", "يعرض هذا القسم عضوية المالك فقط."),
+  moduleItem("disputes", "النزاعات", "Disputes", "⚖", "locked", [
+    tool("disputes-case-queue", "قائمة الحالات", "Case queue", "▧", "locked"),
+    tool("disputes-evidence", "مراجعة الأدلة", "Evidence review", "⌕", "locked"),
+    tool("disputes-decisions", "القرارات", "Resolutions", "✓", "locked"),
+    tool("disputes-appeals", "الاعتراضات", "Appeals", "↶", "locked"),
+  ], undefined, "معالجة النزاعات التجارية متوقفة مع خدمات الطلبات."),
+  moduleItem("support", "دعم العملاء", "Customer support", "؟", "development", [
+    tool("support-inbox", "صندوق الدعم", "Support inbox", "▣", "development"),
+    tool("support-knowledge", "مركز المساعدة", "Help center", "؟", "development"),
+    tool("support-remote-assistance", "مساعدة عن بُعد بموافقة المستخدم", "Consent-based remote support", "⌖", "locked", undefined, "معطل حتى تنفيذ موافقة صريحة قابلة للسحب وتسجيل الجلسة؛ لا يوجد اتصال عن بُعد الآن."),
+    tool("support-escalations", "التصعيد", "Escalations", "⇧", "development"),
+  ]),
+  moduleItem("analytics", "التحليلات", "Analytics", "▥", "development", [
+    tool("analytics-adoption", "الاستخدام", "Adoption", "▥", "development"),
+    tool("analytics-performance", "الأداء", "Performance", "◉", "development"),
+    tool("analytics-geography", "التوزيع الجغرافي", "Geographic distribution", "⌖", "development"),
+    tool("analytics-export", "تصدير التقارير", "Report export", "⇩", "development"),
+  ]),
+  moduleItem("cloud-pos", "نقاط البيع السحابية", "Cloud POS", "▣", "development", [
+    tool("pos-overview", "ملخص نقاط البيع", "POS overview", "▣", "development"),
+    tool("pos-device-registry", "سجل الأجهزة", "Device registry", "▤", "development"),
+    tool("pos-device-diagnostics", "تشخيص الأجهزة", "Device diagnostics", "⌕", "development"),
+    tool("pos-register-configuration", "إعدادات نقطة البيع", "Register configuration", "⚙", "development"),
+    tool("pos-cash-drawer", "إعداد درج النقدية", "Cash drawer setup", "¤", "development"),
+    tool("pos-shifts", "الورديات", "Shifts", "◷", "development"),
+    tool("pos-staff-access", "صلاحيات الموظفين", "Staff access", "♙", "development"),
+    tool("pos-product-sync", "مزامنة المنتجات", "Product sync", "↻", "development"),
+    tool("pos-barcode-scanner", "قارئ الباركود", "Barcode scanner", "▥", "development"),
+    tool("pos-receipt-printer", "طابعة الإيصالات", "Receipt printer", "▤", "development"),
+    tool("pos-network-health", "الاتصال والعمل دون إنترنت", "Network and offline status", "◉", "development"),
+    tool("pos-offline-queue", "قائمة العمليات غير المتصلة", "Offline queue", "▧", "development"),
+    tool("pos-cash-sales", "مبيعات النقدية", "Cash sales", "¤", "development"),
+    tool("pos-sync-monitor", "مراقبة المزامنة", "Sync monitor", "↻", "development"),
+    tool("pos-sync-conflicts", "حل تعارضات المزامنة", "Sync conflicts", "⚖", "development"),
+    tool("pos-cash-reconciliation", "مطابقة النقدية", "Cash reconciliation", "✓", "development"),
+    tool("pos-cash-movements", "سجل حركة النقدية", "Cash movement log", "◷", "development"),
+    tool("pos-remote-support", "الدعم عن بُعد بموافقة المستخدم", "Consent-based remote support", "⌖", "locked", undefined, "معطل حتى تنفيذ موافقة صريحة وتفويض مؤقت ومسجل؛ لا يوجد تحكم عن بُعد."),
+  ]),
+  moduleItem("geography", "التوزيع الجغرافي", "Geographic distribution", "⌖", "development", [
+    tool("geography-governorates", "المحافظات والمناطق", "Governorates and areas", "⌖", "development"),
+    tool("geography-coverage", "تغطية الخدمات", "Service coverage", "▦", "development"),
+    tool("geography-location-quality", "جودة بيانات الموقع", "Location quality", "✓", "development"),
+    tool("geography-distance-rules", "قواعد المسافة", "Distance rules", "↔", "development"),
+  ]),
+  moduleItem("security", "الأمان", "Security", "⚿", "available", [
+    tool("security-audit-log", "سجل التدقيق", "Audit log", "◷", "available", "security"),
+    tool("security-sessions", "الجلسات وإدارتها", "Sessions", "♙", "available", "security"),
+    tool("security-session-revoke", "إبطال الجلسات الأخرى", "Revoke other sessions", "⊘", "available", "security"),
+    tool("security-access-events", "أحداث الوصول", "Access events", "⌕", "available", "security"),
+  ], "security"),
+  moduleItem("infrastructure", "البنية التحتية", "Infrastructure", "▦", "available", [
+    tool("infrastructure-runtime", "حالة الخدمات", "Runtime status", "◉", "available", "infrastructure"),
+    tool("infrastructure-database", "صحة قاعدة البيانات", "Database health", "▤", "available", "infrastructure"),
+    tool("infrastructure-storage", "استخدام التخزين", "Storage usage", "▧", "available", "infrastructure"),
+    tool("infrastructure-capacity", "مراقبة السعة", "Capacity monitoring", "◴", "development", undefined, "لا تعرض حدودًا أو تنبيهات حتى إعداد عتبات موثقة وقياسات فعلية."),
+    tool("infrastructure-performance-center", "مركز الأداء", "Performance Center", "◉", "development", undefined, "يتطلب مؤشرات موثقة مع المصدر والعينة والوقت؛ لا تُعرض بيانات تقديرية."),
+  ], "infrastructure"),
+  moduleItem("archive", "الأرشيف", "Archive", "▤", "locked", [
+    tool("archive-search", "البحث في الأرشيف", "Archive search", "⌕", "locked"),
+    tool("archive-manifest", "فهرس الاستعادة", "Restoration manifest", "▤", "locked"),
+    tool("archive-retention", "سياسات الاحتفاظ", "Retention controls", "◷", "locked"),
+    tool("archive-restore", "طلب استعادة", "Restore request", "↶", "locked"),
+  ], undefined, "الوصول إلى بيانات وأدلة المشتركين مقيد حتى اكتمال الموافقات القانونية."),
+  moduleItem("policies", "السياسات والتراخيص", "Policies and licenses", "▤", "locked", [
+    tool("policies-documents", "وثائق السياسات", "Policy documents", "▤", "locked"),
+    tool("policies-approvals", "سجل الاعتمادات", "Approvals", "✓", "locked"),
+    tool("policies-versions", "إصدارات السياسات", "Policy versions", "◷", "locked"),
+    tool("policies-licenses", "سجل التراخيص", "License register", "▣", "locked"),
+  ], undefined, "النشر والإدارة مقيدان حتى اعتماد السياسات والمتطلبات القانونية."),
+  moduleItem("settings", "إعدادات المنصة", "Platform settings", "⚙", "available", [
+    tool("settings-services", "حالة الخدمات", "Service status", "◉", "available", "settings"),
+    tool("settings-readonly-config", "إعدادات للقراءة فقط", "Read-only configuration", "▤", "available", "settings"),
+    tool("settings-feature-gates", "بوابات الخدمات", "Service gates", "⊘", "locked", undefined, "تظل بوابات التسجيل والخدمات كما هي ولا يمكن تعديلها من هذه الواجهة."),
+    tool("settings-release-info", "معلومات الإصدار", "Release information", "◷", "development"),
+  ], "settings"),
+  moduleItem("ai-assistant", "المساعد الذكي", "AI assistant", "✧", "development", [
+    tool("ai-assistant-workspace", "مساحة المساعد", "Assistant workspace", "✧", "development"),
+    tool("ai-assistant-knowledge", "مصادر المعرفة", "Knowledge sources", "▤", "development"),
+    tool("ai-assistant-activity", "سجل الاستخدام", "Usage log", "◷", "development"),
+    tool("ai-assistant-governance", "الخصوصية والحوكمة", "Privacy and governance", "⚿", "locked"),
+  ]),
 ];
 const statusLabels: Record<ModuleStatus, string> = { available: "متاح", development: "قيد التطوير", locked: "مقفل" };
 const roles = [
@@ -65,6 +199,7 @@ function objectArray<T>(data: ApiData | null, key: string): T[] {
 export default function OwnerAdministration({ membershipNumber, ownerMfaVerified }: { membershipNumber: string; ownerMfaVerified: boolean }) {
   const [section, setSection] = useState<Section | null>("statistics");
   const [activeModuleId, setActiveModuleId] = useState("dashboard");
+  const [activeToolId, setActiveToolId] = useState("dashboard-overview");
   const [moduleSearch, setModuleSearch] = useState("");
   const [data, setData] = useState<ApiData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -102,17 +237,22 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
     } finally { setLoading(false); }
   }
 
-  function selectModule(item: OwnerModule) {
+  function selectTool(module: OwnerModule, item: OwnerTool) {
     setError("");
     setNotice("");
-    setActiveModuleId(item.id);
-    if (item.section) {
-      void load(item.section, item.id);
+    setActiveModuleId(module.id);
+    setActiveToolId(item.id);
+    if (item.status === "available" && item.section) {
+      void load(item.section, module.id);
     } else {
       setSection(null);
       setData(null);
       setLoading(false);
     }
+  }
+
+  function selectModule(item: OwnerModule) {
+    selectTool(item, item.tools[0]);
   }
 
   useEffect(() => {
@@ -182,7 +322,11 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
   const stats = data?.database as Record<string, number | string | null> | undefined;
   const usage = data?.usage as { status: string; reason?: string; objects?: number; bytes?: number; pages?: number } | undefined;
   const activeModule = modules.find(item => item.id === activeModuleId) ?? modules[0];
-  const filteredModules = modules.filter(item => `${item.title} ${item.english}`.toLowerCase().includes(moduleSearch.trim().toLowerCase()));
+  const activeTool = activeModule.tools.find(item => item.id === activeToolId) ?? activeModule.tools[0];
+  const normalizedSearch = moduleSearch.trim().toLocaleLowerCase();
+  const filteredModules = modules.filter(item => !normalizedSearch ||
+    `${item.title} ${item.english}`.toLocaleLowerCase().includes(normalizedSearch) ||
+    item.tools.some(child => `${child.title} ${child.english}`.toLocaleLowerCase().includes(normalizedSearch)));
 
   return <section className="owner-admin" aria-labelledby="owner-admin-title">
     <div className="owner-admin-heading">
@@ -196,25 +340,45 @@ export default function OwnerAdministration({ membershipNumber, ownerMfaVerified
           <input type="search" value={moduleSearch} onChange={event => setModuleSearch(event.target.value)} placeholder="ابحث بالعربية أو الإنجليزية" />
         </label>
         <nav className="owner-admin-module-list" aria-label="وحدات إدارة المالك">
-          {filteredModules.map(item => <button key={item.id} type="button" aria-current={activeModuleId === item.id ? "page" : undefined}
-            className={`owner-admin-module-button ${activeModuleId === item.id ? "selected" : ""}`} disabled={loading}
-            onClick={() => selectModule(item)}>
-            <span className="owner-admin-module-number" aria-hidden="true">{String(modules.indexOf(item) + 1).padStart(2, "0")}</span>
-            <span className="owner-admin-module-name"><strong>{item.title}</strong><small lang="en" dir="ltr">{item.english}</small></span>
-            <span className={`owner-admin-module-status ${item.status}`}>{statusLabels[item.status]}</span>
-          </button>)}
+          {filteredModules.map(item => {
+            const expanded = activeModuleId === item.id || Boolean(normalizedSearch);
+            const childTools = normalizedSearch && !`${item.title} ${item.english}`.toLocaleLowerCase().includes(normalizedSearch)
+              ? item.tools.filter(child => `${child.title} ${child.english}`.toLocaleLowerCase().includes(normalizedSearch))
+              : item.tools;
+            return <div className="owner-admin-navigation-group" key={item.id}>
+              <button id={`owner-module-${item.id}`} type="button" aria-current={activeModuleId === item.id ? "page" : undefined}
+                aria-expanded={expanded} aria-controls={`owner-tools-${item.id}`}
+                className={`owner-admin-module-button ${activeModuleId === item.id ? "selected" : ""}`} disabled={loading}
+                onClick={() => selectModule(item)}>
+                <span className="owner-admin-module-number" aria-hidden="true">{String(modules.indexOf(item) + 1).padStart(2, "0")}</span>
+                <span className="owner-admin-module-name"><strong>{item.title}</strong><small lang="en" dir="ltr">{item.english}</small></span>
+                <span className={`owner-admin-module-status ${item.status}`}>{statusLabels[item.status]}</span>
+              </button>
+              {expanded && <div id={`owner-tools-${item.id}`} className="owner-admin-tool-list" aria-label={`أدوات ${item.title}`}>
+                {childTools.map(child => <button key={child.id} id={`owner-tool-${child.id}`} type="button"
+                  aria-current={activeToolId === child.id ? "page" : undefined}
+                  className={`owner-admin-tool-button ${activeToolId === child.id ? "selected" : ""} ${child.status}`}
+                  disabled={loading || child.status !== "available"}
+                  onClick={() => selectTool(item, child)}>
+                  <span className="owner-admin-tool-icon" aria-hidden="true">{child.icon}</span>
+                  <span className="owner-admin-tool-label"><strong>{child.title}</strong><small lang="en" dir="ltr">{child.english}</small></span>
+                  <span className={`owner-admin-module-status ${child.status}`}>{statusLabels[child.status]}</span>
+                </button>)}
+              </div>}
+            </div>;
+          })}
           {filteredModules.length === 0 && <p className="owner-admin-muted owner-admin-no-results">لا توجد وحدات مطابقة للبحث.</p>}
         </nav>
       </aside>
       <div className="owner-admin-main-panel">
         {error && <p className="owner-admin-alert" role="alert">{error}</p>}
         {notice && <p className="owner-admin-notice" role="status">{notice}</p>}
-        <div className="owner-admin-active-title"><div><p className="owner-admin-eyebrow">الوحدة {String(modules.indexOf(activeModule) + 1).padStart(2, "0")} من ٢٤</p><h3>{activeModule.title}</h3></div>
-          <span className={`owner-admin-module-status ${activeModule.status}`}>{statusLabels[activeModule.status]}</span></div>
-        {activeModule.status !== "available" ? <section className={`owner-admin-module-message ${activeModule.status}`} aria-live="polite">
-          <strong>{activeModule.status === "locked" ? "هذه الوحدة مقفلة" : "هذه الوحدة قيد التطوير"}</strong>
-          <p>{activeModule.detail ?? "لم تُفعّل الوظائف التشغيلية لهذه الوحدة بعد."}</p>
-          <span>لا توجد إجراءات تشغيلية متاحة هنا.</span>
+        <div className="owner-admin-active-title"><div><p className="owner-admin-eyebrow">الوحدة {String(modules.indexOf(activeModule) + 1).padStart(2, "0")} من ٢٤</p><h3><span aria-hidden="true">{activeModule.icon}</span> {activeModule.title}</h3><p className="owner-admin-active-tool">الأداة المختارة: {activeTool.title}</p></div>
+          <span className={`owner-admin-module-status ${activeTool.status}`}>{statusLabels[activeTool.status]}</span></div>
+        {activeTool.status !== "available" ? <section className={`owner-admin-module-message ${activeTool.status}`} aria-live="polite">
+          <strong>{activeTool.status === "locked" ? "هذه الأداة مقفلة" : "هذه الأداة قيد التطوير"}</strong>
+          <p>{activeTool.detail ?? activeModule.detail ?? "لم تُفعّل الوظائف التشغيلية لهذه الأداة بعد."}</p>
+          <span>المعاينة البنيوية متاحة؛ الوظيفة التشغيلية غير مفعلة.</span>
         </section> : section === "memberships" ? <section className="owner-admin-membership-card" aria-label="عضوية المالك">
           <p className="owner-admin-eyebrow">سجل المالك الموثق</p><h4>رقم العضوية</h4><strong dir="ltr">{membershipNumber}</strong>
           <span className={`owner-admin-module-status ${ownerMfaVerified ? "available" : "locked"}`}>{ownerMfaVerified ? "جلسة MFA موثقة" : "يتطلب التحقق"}</span>
