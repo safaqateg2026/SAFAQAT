@@ -1,8 +1,9 @@
 import { approvedVersions } from "./googleRegistrationSubmission.mjs";
 import { reserveAuthAttempt } from "./authRateLimit.mjs";
 import { base64url, exchangeGoogleCode, GoogleEndpointError, verifyGoogleIdentity } from "./googleOidc.mjs";
-import { googleFlowCookie, googleRegistrationCookie, readGoogleFlowCookie, readGoogleRegistrationCookie } from "./googleRegistration.mjs";
+import { adultRegistrationNoncePrefix, isAdultRegistrationNonce, googleFlowCookie, googleRegistrationCookie, readGoogleFlowCookie, readGoogleRegistrationCookie } from "./googleRegistration.mjs";
 import { createSessionSecret, digestSessionToken, findActiveSession, issueVerifiedSession } from "./sessions.mjs";
+import { readBoundedBody } from "./providers/webhookSecurity.mjs";
 import { readSessionCookie, writeSessionCookie } from "./sessionCookie.mjs";
 
 const root = "/api/auth/google";
@@ -68,8 +69,16 @@ async function start(request, env, now, redirectUri) {
       env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true")) {
     return response(400, { error: "invalid_request" });
   }
+  const adultOnly = env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true";
+  if (adultOnly && mode !== "restart") {
+    const contentType = request.headers.get("Content-Type")?.split(";")[0].trim();
+    const body = contentType === "application/x-www-form-urlencoded" && await readBoundedBody(request, 64);
+    if (!body || new TextDecoder().decode(body) !== "adult=1") {
+      return response(403, { error: "adult_confirmation_required" });
+    }
+  }
   const pending = !mode && role && await pendingProof(request, env, now);
-  if (pending) {
+  if (pending && (!adultOnly || isAdultRegistrationNonce(pending.nonce))) {
     if (pending.registration_role !== role) {
       await env.DB.batch([env.DB.prepare("UPDATE subscriber_google_flow SET draft_role = ?1 WHERE browser_digest = ?2 AND expires_at > ?3")
         .bind(role, pending.browser_digest, now)]);
@@ -98,7 +107,7 @@ async function start(request, env, now, redirectUri) {
 
   const { token, tokenDigest } = await createSessionSecret();
   const { token: state, tokenDigest: stateDigest } = await createSessionSecret();
-  const nonce = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const nonce = (adultOnly ? adultRegistrationNoncePrefix : "") + base64url(crypto.getRandomValues(new Uint8Array(32)));
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const switchAccount = mode === "switch";
   const proofToken = switchAccount ? readGoogleRegistrationCookie(request) : null;
@@ -153,6 +162,9 @@ async function authorize(request, env, now, redirectUri) {
   if (!flow) {
     logGoogleFailure(env, "flow_state");
     return response(303, { location: "/?google=failed&reason=flow_state" });
+  }
+  if (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" && !isAdultRegistrationNonce(flow.nonce)) {
+    return response(403, { error: "adult_confirmation_required" });
   }
   const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(flow.verifier))));
   return googleRedirect(env, redirectUri, { state, nonce: flow.nonce, challenge, selectAccount });
@@ -220,6 +232,9 @@ async function callback(request, env, now, redirectUri, fetcher, clock) {
     return response(400, { error: "invalid_google_callback" });
   }
 
+  if (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" && !isAdultRegistrationNonce(flow.nonce)) {
+    return failed("adult_confirmation_required");
+  }
   if (query.has("error")) {
     const providerError = query.get("error");
     if (providerError === "disallowed_useragent") return failed("embedded_browser");
@@ -315,6 +330,9 @@ async function enrollmentStatus(request, env, now) {
 
   const proof = await readGoogleProof(env.DB, token, now);
   if (!proof) return missing("status_proof");
+  if (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" && !proof.subscriber_id && !isAdultRegistrationNonce(proof.nonce)) {
+    return missing("adult_confirmation_required");
+  }
 
   if (!await hasProofSession(request, env.DB, proof, now)) return missing("status_session");
   return response(200, { body: {
@@ -335,7 +353,7 @@ async function pendingProof(request, env, now) {
 
 async function readGoogleProof(database, token, now) {
   return database.prepare(`
-    SELECT flow.browser_digest, flow.verified_email, flow.expires_at, coalesce(flow.draft_role, flow.registration_role) AS registration_role, identity.subscriber_id
+    SELECT flow.browser_digest, flow.nonce, flow.verified_email, flow.expires_at, coalesce(flow.draft_role, flow.registration_role) AS registration_role, identity.subscriber_id
     FROM subscriber_google_flow AS flow
     LEFT JOIN subscriber_google_identity AS identity ON identity.subject = flow.verified_subject
     WHERE flow.browser_digest = ?1 AND flow.expires_at > ?2 AND flow.auth_method = 'google'

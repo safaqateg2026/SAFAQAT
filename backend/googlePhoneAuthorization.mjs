@@ -1,7 +1,7 @@
 import { approvedVersions, googleRegistrationSubmission } from "./googleRegistrationSubmission.mjs";
 import { registrationDraft } from "./registrationDraft.mjs";
 import { reserveAuthAttempt } from "./authRateLimit.mjs";
-import { readGoogleRegistrationCookie } from "./googleRegistration.mjs";
+import { isAdultRegistrationNonce, readGoogleRegistrationCookie } from "./googleRegistration.mjs";
 import { digestSessionToken, findActiveSession } from "./sessions.mjs";
 import { readSessionCookie } from "./sessionCookie.mjs";
 import { readBoundedBody } from "./providers/webhookSecurity.mjs";
@@ -32,7 +32,7 @@ async function proofForRequest(request, database, now) {
   if (!token) return null;
   const digest = await digestSessionToken(token);
   const proof = await database.prepare(`
-    SELECT flow.verified_subject, flow.verified_email, flow.expires_at, flow.auth_method,
+    SELECT flow.verified_subject, flow.verified_email, flow.expires_at, flow.auth_method, flow.nonce,
       coalesce(pending.phone, flow.email_authorized_phone) AS email_authorized_phone,
       coalesce(flow.draft_role, flow.registration_role) AS registration_role,
       coalesce(identity.subscriber_id, email_identity.subscriber_id) AS subscriber_id, contact.phone AS contact_phone
@@ -221,6 +221,9 @@ export async function handleGooglePhoneAuthorization(request, env, {
   const proof = await proofForRequest(request, env.DB, now);
   if (!proof || (proof.auth_method !== "google" && !directEmailReady)) {
     return json(401, { error: "email_verification_required" });
+  }
+  if (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" && !proof.subscriber_id && !isAdultRegistrationNonce(proof.nonce)) {
+    return json(403, { error: "adult_confirmation_required" });
   }
   if (proof.auth_method === "google" && (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true" || env.GOOGLE_AUTH_ENABLED !== "true")) {
     return json(503, { error: "google_registration_disabled" });

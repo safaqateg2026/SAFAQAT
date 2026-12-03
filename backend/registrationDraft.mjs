@@ -1,3 +1,4 @@
+import { isAdultRegistrationNonce } from "./googleRegistration.mjs";
 import { createApprovedDistricts } from "./registrationCatalogs.mjs";
 import { isApprovedBusinessActivity } from "./businessActivities.mjs";
 import { getEgyptToday, validatePlate, isEligibleBirthDate } from "../shared/registrationRules.mjs";
@@ -30,13 +31,13 @@ const sectionFields = {
   optional: [],
 };
 
-function validSection(section, fields, role, now) {
+function validSection(section, fields, role, now, adultOnly) {
   switch (section) {
     case "basics":
       if (!Boolean(fields.fullName?.trim())) return false;
       if (["sales_representative", "factory"].includes(role)) return true;
       return /^\d{4}-\d{2}-\d{2}$/.test(fields.consumerBirthDate ?? "") &&
-        isEligibleBirthDate(role === "merchant" ? "retailer" : role,
+        isEligibleBirthDate(role === "merchant" || (adultOnly && role === "consumer") ? "retailer" : role,
           ...fields.consumerBirthDate.split("-").map(Number), getEgyptToday(new Date(now * 1000)));
     case "business":
       if (role === "factory") return Boolean(fields.businessName?.trim()) && Boolean(fields.premisesAddress?.trim());
@@ -80,9 +81,11 @@ export async function registrationDraft(db, proof, method, input, now) {
   const previous = row ? JSON.parse(row.fields) : {};
   const { _confirmations = {}, basicConfirmed: legacyBasic, ...previousFields } = previous;
   const phone = proof.email_authorized_phone;
+  const adultOnly = isAdultRegistrationNonce(proof.nonce);
   const confirmations = Object.fromEntries(Object.entries(_confirmations)
-    .filter(([, authorizedPhone]) => phone && authorizedPhone === phone));
-  if (phone && legacyBasic === "1" && validSection("basics", previousFields, role, now)) {
+    .filter(([section, authorizedPhone]) => phone && authorizedPhone === phone &&
+      (!adultOnly || section !== "basics" || validSection("basics", previousFields, role, now, adultOnly))));
+  if (phone && legacyBasic === "1" && validSection("basics", previousFields, role, now, adultOnly)) {
     confirmations.basics = phone;
   }
   if (method === "GET") {
@@ -115,7 +118,7 @@ export async function registrationDraft(db, proof, method, input, now) {
     }
   }
   if (input.confirm !== undefined) {
-    if (!phone || !validSection(input.confirm, fields, role, now)) return { error: "invalid_section" };
+    if (!phone || !validSection(input.confirm, fields, role, now, adultOnly)) return { error: "invalid_section" };
     if (input.confirm === "location" && fields.locationSource === "device" &&
         !confirmations.location && Number(fields.locationTimestamp) < (now - 300) * 1000) {
       return { error: "stale_location" };

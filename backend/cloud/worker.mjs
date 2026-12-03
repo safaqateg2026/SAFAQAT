@@ -70,6 +70,7 @@ export default {
           enrollmentEnabled: directEmailEnabled || (Boolean(googleAuthConfigured(env)) &&
             env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true" && phoneEmailDeliveryConfigured(env)),
           directEmailEnabled,
+          ...(env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" && { adultEligibilityRequired: true }),
           ...(oauthBinding && { oauthBinding }),
         });
       }

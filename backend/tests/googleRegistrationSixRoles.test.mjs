@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { googleAuthConfigured } from "../googleAuthApi.mjs";
+import { adultRegistrationNoncePrefix } from "../googleRegistration.mjs";
 import { googleRegistrationSubmission } from "../googleRegistrationSubmission.mjs";
 import { createApprovedDistricts } from "../registrationCatalogs.mjs";
 import { registrationDraft } from "../registrationDraft.mjs";
@@ -54,9 +55,10 @@ async function verifySixRoleActivation(t, acceptedPolicies, flags = {}) {
   for (const [index, role] of ["consumer", "merchant", "supplier", "courier", "sales_representative", "factory"].entries()) {
     const account = accountFor(role, index + 1);
     const legacyFlowRole = role === "merchant" ? "merchant" : "consumer";
+    const nonce = flags.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" ? adultRegistrationNoncePrefix + "test" : "nonce";
     sql.prepare(`INSERT INTO subscriber_google_flow
       (browser_digest,state_digest,nonce,verified_subject,verified_email,expires_at,registration_role,draft_role)
-      VALUES(?,?,'nonce',?,?,? ,?,?)`).run(account.digest, account.digest, account.subject,
+      VALUES(?,?,?,?,?,?,?,?)`).run(account.digest, account.digest, nonce, account.subject,
         account.email, now + 1_800, legacyFlowRole, role);
     sql.prepare(`INSERT INTO subscriber_pending_email_phone(subject,email,phone,authorized_at)
       VALUES(?,?,?,?)`).run(account.subject, account.email, account.phone, now - 5);
@@ -69,8 +71,20 @@ async function verifySixRoleActivation(t, acceptedPolicies, flags = {}) {
       registration_role: role,
       email_authorized_phone: account.phone,
       digest: account.digest,
+      nonce,
     };
     const input = { accepted: true, revision: 1, policyVersions: acceptedPolicies };
+    if (flags.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true") {
+      const missingAge = await googleRegistrationSubmission(env, { ...proof, nonce: "legacy" }, "POST", input, now);
+      assert.equal(missingAge.body.error, "adult_confirmation_required");
+      if (role === "consumer") {
+        sql.prepare("UPDATE subscriber_registration_draft SET fields=? WHERE subject=?")
+          .run(JSON.stringify({ ...account.fields, consumerBirthDate: "2013-01-01" }), account.subject);
+        assert.equal((await googleRegistrationSubmission(env, proof, "POST", input, now)).body.error, "required_sections_missing");
+        sql.prepare("UPDATE subscriber_registration_draft SET fields=? WHERE subject=?")
+          .run(JSON.stringify(account.fields), account.subject);
+      }
+    }
     const result = await googleRegistrationSubmission(env, proof, "POST", input, now);
     assert.equal(result.status, 201, `${role}: ${JSON.stringify(result.body)}`);
     assert.equal(result.body.submission.role, role);

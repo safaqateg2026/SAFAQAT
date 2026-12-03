@@ -86,7 +86,7 @@ type GoogleStatus = {
 };
 
 const googleFailureCodes = new Set([
-  "access_denied", "account_unavailable", "browser_cookie", "demo_tester_required", "embedded_browser",
+  "access_denied", "account_unavailable", "adult_confirmation_required", "browser_cookie", "demo_tester_required", "embedded_browser",
   "enrollment_disabled", "enrollment_storage", "flow_expired", "flow_state", "flow_storage",
   "identity_invalid", "identity_keys", "identity_nonce", "provider_denied",
   "status_cookie", "status_proof", "status_session", "status_storage", "status_unavailable",
@@ -161,6 +161,7 @@ export default function SafaqatLanding() {
     shareUrl?: string; registration?: RegistrationRole; google?: boolean;
   }) | null>(null);
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [adultOnly, setAdultOnly] = useState(true);
   const [ownerEntry, setOwnerEntry] = useState("");
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus | "loading" | "expired">("loading");
   const [googleFailure, setGoogleFailure] = useState("");
@@ -243,7 +244,9 @@ export default function SafaqatLanding() {
         const response = await fetch("/api/auth/google/config", { cache: "no-store", signal: configRequest.signal });
         if (!response.ok) return;
         const configuration = await response.json();
-        if (configuration.enrollmentEnabled !== true || configRequest.signal.aborted) return;
+        if (configRequest.signal.aborted) return;
+        setAdultOnly(configuration.adultEligibilityRequired === true);
+        if (configuration.enrollmentEnabled !== true) return;
         enrollmentEnabled = true;
         setOwnerEntry(document.querySelector<HTMLMetaElement>('meta[name="safaqat-owner-entry"]')?.content ?? "");
         setGoogleEnabled(true);
@@ -472,12 +475,12 @@ export default function SafaqatLanding() {
             verifiedEmail && typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" &&
               googleStatus.role === dialog.registration ?
               <RegistrationDraft key={verifiedEmail + ":" + dialog.registration} role={dialog.registration} language={language}>
-                {draft => <RegistrationPreview role={dialog.registration!} language={language} googleEnabled
+                {draft => <RegistrationPreview role={dialog.registration!} language={language} adultOnly={adultOnly} googleEnabled
                   embeddedAndroid={embeddedAndroid} verifiedEmail={verifiedEmail} draft={draft}
                   canRestartEnrollment={canRestartEnrollment} />}
               </RegistrationDraft> :
               <RegistrationPreview key={dialog.registration + ":" + (verifiedEmail ?? "")}
-                role={dialog.registration} language={language} googleEnabled={googleEnabled}
+                role={dialog.registration} language={language} adultOnly={adultOnly} googleEnabled={googleEnabled}
                 embeddedAndroid={embeddedAndroid} />
           )}
           {dialog?.shareUrl && (
@@ -486,8 +489,8 @@ export default function SafaqatLanding() {
         </div>
       </dialog>
       {googleEnabled && dialog?.registration && <>
-        <form id="safaqat-google-sign-in" method="post" action={ownerEntry ? "/?owner-test=1&role=" + dialog.registration : "/api/auth/google/start?role=" + dialog.registration} hidden>
-          {ownerEntry && <input name="entry" type="hidden" value={ownerEntry} />}
+        <form id="safaqat-google-sign-in" method="post" action={!adultOnly && ownerEntry ? "/?owner-test=1&role=" + dialog.registration : "/api/auth/google/start?role=" + dialog.registration} hidden>
+          {!adultOnly && ownerEntry && <input name="entry" type="hidden" value={ownerEntry} />}
         </form>
         <form id="safaqat-google-switch" method="post" action={"/api/auth/google/start?mode=switch&role=" + dialog.registration} hidden />
         {canRestartEnrollment && (

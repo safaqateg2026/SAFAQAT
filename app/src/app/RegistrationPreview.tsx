@@ -26,9 +26,9 @@ const vehicleTypes = (language: Language) => {
   ];
 };
 
-export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", draft, preview = false, embeddedAndroid = false, canRestartEnrollment }: {
+export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", draft, preview = false, embeddedAndroid = false, adultOnly = false, canRestartEnrollment }: {
   role: RegistrationRole; language: Language; initialVehicleType?: string; googleEnabled?: boolean; verifiedEmail?: string;
-  draft?: Draft; preview?: boolean; embeddedAndroid?: boolean; canRestartEnrollment?: boolean;
+  draft?: Draft; preview?: boolean; embeddedAndroid?: boolean; adultOnly?: boolean; canRestartEnrollment?: boolean;
 }) {
   const copy = registrationMessages[language];
   const ar = language === "ar";
@@ -40,7 +40,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const businessSection = business || factory;
   const courier = role === "courier";
   const consumer = role === "consumer";
-  const birthRole: RegistrationBirthRole | undefined = consumer ? "consumer" : role === "merchant" ? "retailer"
+  const birthRole: RegistrationBirthRole | undefined = consumer || role === "merchant" ? (consumer && !adultOnly ? "consumer" : "retailer")
     : role === "supplier" || role === "courier" ? role : undefined;
   const [authorization, setAuthorization] = useState<{ email: string | undefined; phone: string } | null>(null);
   const [emailConfirmed, setEmailConfirmed] = useState(false);
@@ -215,7 +215,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         {" · "}
         <a href="/terms/" target="_blank" rel="noopener noreferrer">{copy.terms}</a>
       </p>}
-      <GmailVerification language={language} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail} canRestartEnrollment={canRestartEnrollment}
+      <GmailVerification language={language} adultOnly={adultOnly} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail} canRestartEnrollment={canRestartEnrollment}
         onConfirmed={onEmailConfirmed} />
       {embeddedAndroid && <p role="note">{ar ? "افتح الصفحة في متصفح هاتفك لمتابعة توثيق Google." : "Open this page in your phone browser to continue Google verification."}</p>}
     </fieldset>),

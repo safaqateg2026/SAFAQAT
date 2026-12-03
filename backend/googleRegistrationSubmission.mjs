@@ -1,3 +1,4 @@
+import { isAdultRegistrationNonce } from "./googleRegistration.mjs";
 import { registrationDraft } from "./registrationDraft.mjs";
 import { prepareSessionClaim } from "./sessions.mjs";
 import { writeSessionCookie } from "./sessionCookie.mjs";
@@ -84,6 +85,9 @@ export async function googleRegistrationSubmission(env, proof, method, input, no
   }
   if (existing?.subscriberId) {
     return { status: 200, body: { submission: publicReceipt(existing) } };
+  }
+  if (accountOnly && !isAdultRegistrationNonce(proof.nonce)) {
+    return { status: 403, body: { error: "adult_confirmation_required" } };
   }
   const sections = Object.hasOwn(requiredSections, role) ? requiredSections[role] : null;
   if (!sections) return { status: 422, body: { error: "role_requirements_unavailable" } };

@@ -401,3 +401,40 @@ test("only the verified staging tester can restart enrollment, while other users
   assert.equal((await findActiveSession(database, session, now)).subscriberId, "existing");
   assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber").get().n, 1);
 });
+
+test("adult account-only OAuth cannot start without age confirmation for any subscriber role", async t => {
+  const { env, sql } = setup(t);
+  Object.assign(env, {
+    GOOGLE_ACCOUNT_ONLY_REGISTRATION: "true",
+    GOOGLE_REGISTRATION_REQUIRED: "true",
+    GOOGLE_PENDING_ENROLLMENT_ENABLED: "true",
+    GOOGLE_REGISTRATION_SUBMISSION_ENABLED: "true",
+    GOOGLE_REGISTRATION_POLICY_VERSIONS: JSON.stringify({ terms: "account-test", privacy: "privacy-test" }),
+  });
+  const submit = (role, body) => handleGoogleAuth(new Request(route + "/start?role=" + role, {
+    method: "POST",
+    headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.5", "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+  }), env, { clock: () => now });
+  const roles = ["consumer", "merchant", "supplier", "courier", "sales_representative", "factory"];
+  for (const role of roles) {
+    const rejected = await submit(role, "adult=0");
+    assert.equal(rejected.status, 403);
+    assert.equal((await rejected.json()).error, "adult_confirmation_required");
+    assert.equal(rejected.headers.get("Set-Cookie"), null);
+  }
+  assert.equal(sql.prepare("SELECT count(*) AS total FROM subscriber_google_flow").get().total, 0);
+  for (const role of roles) {
+    const started = await submit(role, "adult=1");
+    assert.equal(started.status, 303);
+    const authorize = new URL(started.headers.get("Location"), origin);
+    const state = authorize.searchParams.get("state");
+    const cookie = started.headers.getSetCookie()[0].split(";")[0];
+    const authorized = await handleGoogleAuth(new Request(authorize, { headers: { Cookie: cookie } }), env, { clock: () => now });
+    assert.equal(authorized.status, 303);
+    const google = new URL(authorized.headers.get("Location"));
+    assert.equal(google.origin, "https://accounts.google.com");
+    assert.match(google.searchParams.get("nonce"), /^adult_[a-zA-Z0-9_-]{43}$/);
+    assert.ok(state);
+  }
+});

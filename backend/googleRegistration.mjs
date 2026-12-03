@@ -1,5 +1,12 @@
 import { digestSessionToken } from "./sessions.mjs";
 
+// Bound to the existing signed OIDC nonce; no birth date is sent before sign-in.
+export const adultRegistrationNoncePrefix = "adult_";
+
+export function isAdultRegistrationNonce(nonce) {
+  return typeof nonce === "string" && nonce.startsWith(adultRegistrationNoncePrefix);
+}
+
 const flowName = "__Host-safaqat_google_flow";
 const registrationName = "__Host-safaqat_google_registration";
 
