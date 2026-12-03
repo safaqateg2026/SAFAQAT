@@ -326,7 +326,7 @@ async function readGoogleProof(database, token, now) {
     SELECT flow.browser_digest, flow.verified_email, flow.expires_at, coalesce(flow.draft_role, flow.registration_role) AS registration_role, identity.subscriber_id
     FROM subscriber_google_flow AS flow
     LEFT JOIN subscriber_google_identity AS identity ON identity.subject = flow.verified_subject
-    WHERE flow.browser_digest = ?1 AND flow.expires_at > ?2
+    WHERE flow.browser_digest = ?1 AND flow.expires_at > ?2 AND flow.auth_method = 'google'
       AND flow.verified_subject IS NOT NULL AND flow.verified_email IS NOT NULL
   `).bind(await digestSessionToken(token), now).first();
 }

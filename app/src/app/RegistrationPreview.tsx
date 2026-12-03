@@ -26,9 +26,9 @@ const vehicleTypes = (language: Language) => {
   ];
 };
 
-export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", draft, preview = false, embeddedAndroid = false, onEmailVerified }: {
+export default function RegistrationPreview({ role, language, initialVehicleType = "", googleEnabled = false, verifiedEmail = "", draft, preview = false, embeddedAndroid = false, canRestartEnrollment }: {
   role: RegistrationRole; language: Language; initialVehicleType?: string; googleEnabled?: boolean; verifiedEmail?: string;
-  draft?: Draft; preview?: boolean; embeddedAndroid?: boolean; onEmailVerified?: (email: string) => void;
+  draft?: Draft; preview?: boolean; embeddedAndroid?: boolean; canRestartEnrollment?: boolean;
 }) {
   const copy = registrationMessages[language];
   const ar = language === "ar";
@@ -81,8 +81,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const onEmailConfirmed = useCallback((email: string | null) => {
     setEmailConfirmed(email !== null && (!verifiedEmail || email.trim().toLowerCase() === verifiedEmail.trim().toLowerCase()));
     if (email === null || (verifiedEmail && email.trim().toLowerCase() !== verifiedEmail.trim().toLowerCase())) setAuthorization(null);
-    if (email) onEmailVerified?.(email.trim().toLowerCase());
-  }, [verifiedEmail, onEmailVerified]);
+  }, [verifiedEmail]);
   const hasBasics = true;
   const emailReady = googleEnabled && (Boolean(verifiedEmail) || emailConfirmed);
   const phoneReady = emailReady && emailConfirmed && authorization?.email === verifiedEmail;
@@ -211,11 +210,11 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const stages = [
     step(1, emailLabel, <fieldset className="registration-section registration-gmail-section">
       <legend>{ar ? "التحقق من البريد الإلكتروني (مطلوب)" : "Email verification (required)"}</legend>
-      <GmailVerification language={language} role={role} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail}
+      <GmailVerification language={language} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail} canRestartEnrollment={canRestartEnrollment}
         onConfirmed={onEmailConfirmed} />
       {embeddedAndroid && <p role="note">{ar ? "افتح الصفحة في متصفح هاتفك لمتابعة توثيق Google." : "Open this page in your phone browser to continue Google verification."}</p>}
     </fieldset>),
-    step(2, phoneLabel, <fieldset className="registration-section registration-phone-section">
+    step(2, phoneLabel, (preview || (emailReady && emailConfirmed)) && <fieldset className="registration-section registration-phone-section">
       <legend>{phoneLabel}</legend>
       <EmailPhoneAuthorization key={verifiedEmail} language={language} verified={emailReady && emailConfirmed} active={activeStep === 2}
         onAuthorized={onPhoneAuthorized} initialPhone={fields?.draftPhone} />

@@ -49,7 +49,7 @@ function emailValue(value) {
 }
 
 function featureReady(env) {
-  return env.DIRECT_EMAIL_REGISTRATION_ENABLED === "true" && env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED === "true" &&
+  return env.GOOGLE_REGISTRATION_REQUIRED !== "true" && env.DIRECT_EMAIL_REGISTRATION_ENABLED === "true" && env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED === "true" &&
     Boolean(approvedVersions(env)) && phoneEmailDeliveryConfigured(env) && env.DB;
 }
 

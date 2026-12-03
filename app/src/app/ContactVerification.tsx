@@ -210,9 +210,14 @@ export function PhoneVerification({ language, locked = false }: { language: Lang
   </section>;
 }
 
-export function GmailVerification({ language, role, googleEnabled = false, verifiedEmail = "",
+function GoogleMark() {
+  return <svg aria-hidden="true" viewBox="0 0 48 48" className="google-mark"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.25 5.48-4.72 7.18l7.66 5.94c4.47-4.13 7.1-10.2 7.1-17.59z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.2A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.86l-7.66-5.94c-2.13 1.43-4.85 2.27-8.24 2.27-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>;
+}
+
+export function GmailVerification({ language, googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false,
   onConfirmed }: {
-  language: Language; role: string; googleEnabled?: boolean; verifiedEmail?: string;
+  language: Language; googleEnabled?: boolean; verifiedEmail?: string;
+  canRestartEnrollment?: boolean;
   onConfirmed?: (email: string | null) => void;
 }) {
   const copy = registrationMessages[language];
@@ -221,110 +226,56 @@ export function GmailVerification({ language, role, googleEnabled = false, verif
   const [email, setEmail] = useState(verifiedEmail);
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState("");
-  const [challenge, setChallenge] = useState<{ id: string; expiresAt: number; deliveryReady: boolean } | null>(null);
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [serverVerifiedEmail, setServerVerifiedEmail] = useState("");
-  const effectiveVerifiedEmail = serverVerifiedEmail || verifiedEmail;
   useEffect(() => {
-    if (!googleEnabled || verifiedEmail) return;
-    const controller = new AbortController();
-    void fetch("/api/auth/email/registration/status", { cache: "no-store", signal: controller.signal })
-      .then(response => response.ok ? response.json() : null)
-      .then(result => {
-        if (controller.signal.aborted || !result) return;
-        if (result.state === "pending" && result.role === role && result.deliveryReady === true && result.expiresAt * 1000 > Date.now()) {
-          setEmail(result.email);
-          setChallenge({ id: result.id, expiresAt: result.expiresAt, deliveryReady: true });
-        } else if (result.state === "verified" && result.role === role) {
-          setServerVerifiedEmail(result.email);
-        }
-      }).catch(() => {});
-    return () => controller.abort();
-  }, [googleEnabled, verifiedEmail, role]);
-  useEffect(() => {
-    if (!challenge) return;
-    const timer = window.setTimeout(() => {
-      if (Date.now() >= challenge.expiresAt * 1000) { setChallenge(null); setCode(""); setError(ar ? "انتهت صلاحية الرمز." : "The code has expired."); }
-    }, Math.max(0, challenge.expiresAt * 1000 - Date.now()));
-    return () => clearTimeout(timer);
-  }, [challenge, ar]);
-  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-  const matchesVerifiedEmail = Boolean(effectiveVerifiedEmail) && email.trim().toLowerCase() === effectiveVerifiedEmail.trim().toLowerCase();
+    setEmail(verifiedEmail);
+    setConfirmed(false);
+    setError("");
+    onConfirmed?.(null);
+  }, [verifiedEmail, onConfirmed]);
+  const matchesVerifiedEmail = Boolean(verifiedEmail) && email.trim().toLowerCase() === verifiedEmail.trim().toLowerCase();
   function confirmEmail() {
     if (!matchesVerifiedEmail) {
       setConfirmed(false);
-      setError(ar ? "يجب أن يطابق البريد المحدد البريد الذي تم التحقق منه." : "The selected email must match the verified address.");
+      setError(ar ? "يجب أن يطابق البريد المحدد البريد الموثق عبر Google." : "The selected email must match the Google-verified address.");
       return;
     }
     setError("");
     setConfirmed(true);
     onConfirmed?.(verifiedEmail);
   }
-  async function requestCode() {
-    if (!validEmail || !googleEnabled || busy) return;
-    setBusy(true); setError(""); setChallenge(null); setCode("");
-    try {
-      const response = await fetch("/api/auth/email/registration/start", { method: "POST", cache: "no-store",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), role }) });
-      const result = await response.json();
-      if (!response.ok || result.deliveryReady !== true || typeof result.id !== "string") throw new Error("delivery");
-      setChallenge({ id: result.id, expiresAt: result.expiresAt, deliveryReady: true });
-    } catch { setError(ar ? "تعذر إرسال الرمز. تحقق من البريد أو حاول لاحقاً." : "Could not send a code. Check the email address or try again later."); }
-    finally { setBusy(false); }
-  }
-  async function verifyCode() {
-    if (!challenge || Date.now() >= challenge.expiresAt * 1000 || !/^\d{6}$/.test(code) || busy) return;
-    setBusy(true); setError("");
-    try {
-      const response = await fetch("/api/auth/email/registration/confirm", { method: "POST", cache: "no-store",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: challenge.id, code }) });
-      if (!response.ok) throw new Error("code");
-      const result = await response.json();
-      if (result.state !== "verified" || result.email !== email.trim().toLowerCase()) throw new Error("identity");
-      setServerVerifiedEmail(result.email);
-      onConfirmed?.(result.email);
-      setChallenge(null); setCode(""); setConfirmed(true);
-    } catch { setError(ar ? "الرمز غير صالح أو منتهي الصلاحية." : "The code is invalid or expired."); }
-    finally { setBusy(false); }
-  }
   return <section className="registration-contact-section" aria-label={copy.gmailVerification}>
     <label className="registration-email-autofill-label">{copy.email}
       <input name="email" type="email" autoComplete="email" inputMode="email" dir="ltr"
         aria-label={copy.email} aria-describedby="registration-email-status" required maxLength={254}
-        value={email} onChange={event => { setEmail(event.target.value); setServerVerifiedEmail(""); setConfirmed(false); setError(""); onConfirmed?.(null); }} />
+        value={email} onChange={event => { setEmail(event.target.value); setConfirmed(false); setError(""); onConfirmed?.(null); }} />
     </label>
-    {effectiveVerifiedEmail && matchesVerifiedEmail ? <>
+    {googleEnabled && verifiedEmail ? <>
       {confirmed ? <>
         <p className="registration-integration-status" role="status">{verifiedLabel}</p>
         <button type="button" disabled className="registration-email-verified" aria-label={verifiedLabel}>
           <span aria-hidden="true">✓</span>
         </button>
+        <div className="registration-google-actions">
+          <button type="submit" form="safaqat-google-switch">{ar ? "تبديل الحساب" : "Switch account"}</button>
+          {canRestartEnrollment && (
+            <button type="submit" form="safaqat-google-restart">{ar ? "بدء التسجيل من جديد" : "Restart enrollment"}</button>
+          )}
+        </div>
       </> : <button type="button" className="registration-email-confirm" disabled={!matchesVerifiedEmail}
         onClick={confirmEmail}>{ar ? "تأكيد هذا البريد الإلكتروني" : "Confirm this email"}</button>}
-    </> : <>
-      {!challenge && <button type="button" className="registration-email-confirm" disabled={!googleEnabled || !validEmail || busy}
-        onClick={() => void requestCode()}>{busy ? (ar ? "جارٍ الإرسال…" : "Sending…") : (ar ? "إرسال رمز إلى البريد" : "Email me a verification code")}</button>}
-      {challenge && <div className="registration-otp-row">
-        <input type="text" inputMode="numeric" autoComplete="one-time-code" dir="ltr" maxLength={6} required
-          value={code} disabled={busy} aria-label={ar ? "رمز البريد الإلكتروني" : "Email verification code"}
-          onChange={event => setCode(event.target.value.replace(/[^0-9٠-٩۰-۹]/g, "").slice(0, 6).normalize("NFKC").replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16)))} />
-        <button type="button" disabled={busy || !/^\d{6}$/.test(code)} onClick={() => void verifyCode()}>
-          {busy ? (ar ? "جارٍ التحقق…" : "Verifying…") : (ar ? "تأكيد الرمز" : "Verify code")}
-        </button>
-        <p role="status">{ar ? "الرمز صالح لمدة 120 ثانية." : "This code expires in 120 seconds."}</p>
-      </div>}
-    </>}
+    </> : <button type="submit" form="safaqat-google-sign-in" className="registration-google-button" disabled={!googleEnabled}>
+      <GoogleMark />{ar ? "المتابعة باستخدام Google" : "Continue with Google"}
+    </button>}
     {!googleEnabled && <p id="gmail-unavailable" className="registration-integration-status" role="status">
-      {ar ? "التسجيل العام غير متاح حاليًا. لن يُرسل رمز حتى تفتح متطلبات التسجيل." : "Public enrollment is currently closed. No code will be sent until its requirements are enabled."}
+      {ar ? "التسجيل العام غير متاح حاليًا. لن يُرسل رمز حتى يصبح التحقق متاحًا وتؤكد البريد المحدد."
+        : "Public enrollment is currently closed. No code will be sent until verification is available and you confirm the selected email."}
     </p>}
     <p id="registration-email-status" className="registration-integration-status" role="status">
-      {error || (confirmed ? verifiedLabel : effectiveVerifiedEmail && !matchesVerifiedEmail
-        ? (ar ? "يجب أن يطابق البريد المحدد البريد الذي تم التحقق منه." : "The selected email must match the verified address.")
-        : effectiveVerifiedEmail
+      {error || (confirmed ? verifiedLabel : verifiedEmail && !matchesVerifiedEmail
+        ? (ar ? "يجب أن يطابق البريد المحدد البريد الموثق عبر Google." : "The selected email must match the Google-verified address.")
+        : verifiedEmail
           ? (ar ? "أكد البريد المحدد قبل طلب رمز التحقق." : "Confirm the selected email before requesting a verification code.")
-        : (ar ? "اختر بريدًا محفوظًا أو أدخله يدويًا؛ سنرسل رمز التحقق بعد تأكيدك." : "Choose a saved email or enter it manually; we will send a code after your request."))}
+        : (ar ? "تابع باستخدام Google لتوثيق بريدك الإلكتروني." : "Continue with Google to verify your email address."))}
     </p>
-    {error && <p className="registration-integration-status" role="alert">{error}</p>}
   </section>;
 }

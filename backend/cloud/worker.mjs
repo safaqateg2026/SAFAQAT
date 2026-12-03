@@ -58,7 +58,7 @@ export default {
 
       if (url.pathname === "/api/auth/google/config" && !url.search) {
         if (request.method !== "GET") return json(405, { error: "method_not_allowed" });
-        const directEmailEnabled = env.DIRECT_EMAIL_REGISTRATION_ENABLED === "true" &&
+        const directEmailEnabled = env.GOOGLE_REGISTRATION_REQUIRED !== "true" && env.DIRECT_EMAIL_REGISTRATION_ENABLED === "true" &&
           env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED === "true" && Boolean(approvedVersions(env)) &&
           phoneEmailDeliveryConfigured(env) && Boolean(env.DB);
         return json(200, {

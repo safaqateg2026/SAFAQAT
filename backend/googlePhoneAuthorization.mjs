@@ -196,7 +196,7 @@ export async function handleGooglePhoneAuthorization(request, env, {
   const url = new URL(request.url);
   const origin = env.APP_ORIGIN;
   if (url.protocol !== "https:" || url.origin !== origin) return json(403, { error: "origin_denied" });
-  const directEmailReady = env.DIRECT_EMAIL_REGISTRATION_ENABLED === "true" &&
+  const directEmailReady = env.GOOGLE_REGISTRATION_REQUIRED !== "true" && env.DIRECT_EMAIL_REGISTRATION_ENABLED === "true" &&
     env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED === "true" && Boolean(approvedVersions(env)) && phoneEmailDeliveryConfigured(env);
   if ((!directEmailReady && (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true" || env.GOOGLE_AUTH_ENABLED !== "true")) || !env.DB) {
     return json(503, { error: "phone_authorization_disabled" });
@@ -216,7 +216,9 @@ export async function handleGooglePhoneAuthorization(request, env, {
 
   const now = clock();
   const proof = await proofForRequest(request, env.DB, now);
-  if (!proof) return json(401, { error: "email_verification_required" });
+  if (!proof || (proof.auth_method !== "google" && !directEmailReady)) {
+    return json(401, { error: "email_verification_required" });
+  }
   if (proof.auth_method === "google" && (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true" || env.GOOGLE_AUTH_ENABLED !== "true")) {
     return json(503, { error: "google_registration_disabled" });
   }
