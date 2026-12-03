@@ -51,12 +51,12 @@ export default function RegistrationPreview({ role, language, initialVehicleType
     : businessActivities.retailer;
 
   const policies = [
-    { label: copy.terms, href: "/terms/" },
-    { label: copy.privacy, href: "/privacy/" },
-    { label: copy.commission, href: "/commission/" },
-    { label: copy.sales, href: "/sales/" },
-    { label: copy.deliveryPolicy, href: "/delivery/" },
-  ];
+    { key: "terms", label: copy.terms, href: "/terms/" },
+    { key: "privacy", label: copy.privacy, href: "/privacy/" },
+    { key: "commission", label: copy.commission, href: "/commission/" },
+    { key: "sales", label: copy.sales, href: "/sales/" },
+    { key: "delivery", label: copy.deliveryPolicy, href: "/delivery/" },
+  ].filter(policy => !draft?.completion?.policyVersions || Object.hasOwn(draft.completion.policyVersions, policy.key));
   const [confirmed, setConfirmed] = useState(() => new Set(draft?.confirmations ?? []));
   const [saving, setSaving] = useState<string>();
   const [sectionStatus, setSectionStatus] = useState<Record<string, string>>({});
@@ -210,6 +210,11 @@ export default function RegistrationPreview({ role, language, initialVehicleType
   const stages = [
     step(1, emailLabel, <fieldset className="registration-section registration-gmail-section">
       <legend>{ar ? "التحقق من البريد الإلكتروني (مطلوب)" : "Email verification (required)"}</legend>
+      {googleEnabled && !verifiedEmail && <p>
+        <a href="/privacy/" target="_blank" rel="noopener noreferrer">{copy.privacy}</a>
+        {" · "}
+        <a href="/terms/" target="_blank" rel="noopener noreferrer">{copy.terms}</a>
+      </p>}
       <GmailVerification language={language} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail} canRestartEnrollment={canRestartEnrollment}
         onConfirmed={onEmailConfirmed} />
       {embeddedAndroid && <p role="note">{ar ? "افتح الصفحة في متصفح هاتفك لمتابعة توثيق Google." : "Open this page in your phone browser to continue Google verification."}</p>}

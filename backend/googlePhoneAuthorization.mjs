@@ -201,6 +201,9 @@ export async function handleGooglePhoneAuthorization(request, env, {
   if ((!directEmailReady && (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true" || env.GOOGLE_AUTH_ENABLED !== "true")) || !env.DB) {
     return json(503, { error: "phone_authorization_disabled" });
   }
+  if (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" && !approvedVersions(env)) {
+    return json(503, { error: "registration_disabled" });
+  }
   const completion = url.pathname === "/api/registration/complete";
   if (completion && env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED !== "true") {
     return json(503, { error: "registration_disabled" });

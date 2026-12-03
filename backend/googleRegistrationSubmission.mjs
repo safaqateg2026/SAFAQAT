@@ -2,7 +2,8 @@ import { registrationDraft } from "./registrationDraft.mjs";
 import { prepareSessionClaim } from "./sessions.mjs";
 import { writeSessionCookie } from "./sessionCookie.mjs";
 
-const policies = ["terms", "privacy", "commission", "sales", "delivery"];
+const accountPolicies = ["terms", "privacy"];
+const commercialPolicies = [...accountPolicies, "commission", "sales", "delivery"];
 const requiredSections = {
   consumer: ["basics", "location"],
   merchant: ["basics", "business", "location"],
@@ -29,6 +30,10 @@ function sameStringFields(left, right) {
 
 export function approvedVersions(env) {
   if (env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED !== "true") return null;
+  const accountOnly = env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true";
+  if (accountOnly && (env.GOOGLE_REGISTRATION_REQUIRED !== "true" ||
+      env.PAYMENTS_ENABLED === "true" || env.DELIVERY_ENABLED === "true")) return null;
+  const policies = accountOnly ? accountPolicies : commercialPolicies;
   try {
     const versions = JSON.parse(env.GOOGLE_REGISTRATION_POLICY_VERSIONS);
     if (!versions || Object.keys(versions).length !== policies.length ||
@@ -44,7 +49,9 @@ export async function googleRegistrationSubmission(env, proof, method, input, no
   const subject = proof.verified_subject;
   const email = proof.verified_email.toLowerCase();
   const role = proof.registration_role;
+  const accountOnly = env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true";
   const versions = approvedVersions(env);
+  if (accountOnly && proof.auth_method === "email") return { status: 401, body: { error: "google_verification_required" } };
   if (!versions) return { status: 503, body: { error: "registration_disabled" } };
 
   async function receipt() {
@@ -84,6 +91,7 @@ export async function googleRegistrationSubmission(env, proof, method, input, no
   if (!input || input.accepted !== true || !Number.isSafeInteger(input.revision) || input.revision < 1) {
     return { status: 400, body: { error: "invalid_submission" } };
   }
+  const policies = Object.keys(versions);
   if (Object.keys(input.policyVersions ?? {}).length !== policies.length ||
       !policies.every(key => input.policyVersions[key] === versions[key])) {
     return { status: 409, body: { error: "policy_versions_changed" } };
@@ -125,8 +133,8 @@ export async function googleRegistrationSubmission(env, proof, method, input, no
   const statements = [
     db.prepare(`
       INSERT INTO subscriber_google_registration_submission
-        (id, subject, email, phone, role, draft_revision, confirmed_fields, policy_versions, phone_authorized_at, accepted_at, account_role, auth_method)
-      SELECT ?1, ?2, ?3, phone.phone, ?4, draft.revision, draft.fields, ?8, phone.authorized_at, ?9, ?10, ?11
+        (id, subject, email, phone, role, draft_revision, confirmed_fields, policy_versions, phone_authorized_at, accepted_at, account_role, auth_method, account_only)
+      SELECT ?1, ?2, ?3, phone.phone, ?4, draft.revision, draft.fields, ?8, phone.authorized_at, ?9, ?10, ?11, ?12
       FROM subscriber_registration_draft AS draft
       JOIN subscriber_pending_email_phone AS phone ON phone.subject = draft.subject AND phone.email = draft.email
       JOIN subscriber_google_flow AS flow ON flow.browser_digest = ?7 AND flow.verified_subject = draft.subject
@@ -138,7 +146,8 @@ export async function googleRegistrationSubmission(env, proof, method, input, no
         AND NOT EXISTS (SELECT 1 FROM subscriber WHERE phone = ?6 OR lower(email) = ?3)
       ON CONFLICT DO NOTHING RETURNING id
     `).bind(submissionId, subject, email, submissionRole, draft.revision, proof.email_authorized_phone,
-      proof.digest, JSON.stringify(versions), now, role, proof.auth_method ?? "google"),
+      proof.digest, JSON.stringify(versions), now, role, proof.auth_method ?? "google",
+      Number(accountOnly)),
     db.prepare(`
       INSERT INTO subscriber
         (id, role, phone, email, full_name, birth_date,

@@ -1,3 +1,4 @@
+import { approvedVersions } from "./googleRegistrationSubmission.mjs";
 import { reserveAuthAttempt } from "./authRateLimit.mjs";
 import { base64url, exchangeGoogleCode, GoogleEndpointError, verifyGoogleIdentity } from "./googleOidc.mjs";
 import { googleFlowCookie, googleRegistrationCookie, readGoogleFlowCookie, readGoogleRegistrationCookie } from "./googleRegistration.mjs";
@@ -31,7 +32,8 @@ function response(status, { error, location, body, cookies = [] }) {
 }
 
 export function googleAuthConfigured(env) {
-  return env.GOOGLE_AUTH_ENABLED === "true" && (env.ACCOUNTS_ENABLED === "true" || env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true") && env.DB &&
+  return (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION !== "true" || Boolean(approvedVersions(env))) &&
+    env.GOOGLE_AUTH_ENABLED === "true" && (env.ACCOUNTS_ENABLED === "true" || env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true") && env.DB &&
     /^[a-zA-Z0-9_-]{1,200}\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID ?? "") &&
     typeof env.GOOGLE_CLIENT_SECRET === "string" && env.GOOGLE_CLIENT_SECRET.length >= 16;
 }

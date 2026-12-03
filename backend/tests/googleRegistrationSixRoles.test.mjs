@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { googleAuthConfigured } from "../googleAuthApi.mjs";
 import { googleRegistrationSubmission } from "../googleRegistrationSubmission.mjs";
 import { createApprovedDistricts } from "../registrationCatalogs.mjs";
 import { registrationDraft } from "../registrationDraft.mjs";
@@ -41,12 +42,13 @@ function accountFor(role, suffix) {
   };
 }
 
-test("all six simplified roles activate once after Google, email OTP, and required sections", async t => {
+async function verifySixRoleActivation(t, acceptedPolicies, flags = {}) {
   const { database, sql } = databaseForTest(t);
   const env = {
     DB: database,
     GOOGLE_REGISTRATION_SUBMISSION_ENABLED: "true",
-    GOOGLE_REGISTRATION_POLICY_VERSIONS: JSON.stringify(policyVersions),
+    GOOGLE_REGISTRATION_POLICY_VERSIONS: JSON.stringify(acceptedPolicies),
+    ...flags,
   };
 
   for (const [index, role] of ["consumer", "merchant", "supplier", "courier", "sales_representative", "factory"].entries()) {
@@ -68,7 +70,7 @@ test("all six simplified roles activate once after Google, email OTP, and requir
       email_authorized_phone: account.phone,
       digest: account.digest,
     };
-    const input = { accepted: true, revision: 1, policyVersions };
+    const input = { accepted: true, revision: 1, policyVersions: acceptedPolicies };
     const result = await googleRegistrationSubmission(env, proof, "POST", input, now);
     assert.equal(result.status, 201, `${role}: ${JSON.stringify(result.body)}`);
     assert.equal(result.body.submission.role, role);
@@ -87,7 +89,11 @@ test("all six simplified roles activate once after Google, email OTP, and requir
     assert.equal(subscriber.email_verified_at, now - 5);
     assert.equal(sql.prepare("SELECT role FROM subscriber_registered_role WHERE subscriber_id=?").get(subscriber.id).role, role);
     assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber_membership_identity WHERE subscriber_id=?").get(subscriber.id).n, 1);
-    assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber_policy_acceptance WHERE subscriber_id=?").get(subscriber.id).n, 5);
+    assert.deepEqual(
+      sql.prepare("SELECT policy FROM subscriber_policy_acceptance WHERE subscriber_id=? ORDER BY policy")
+        .all(subscriber.id).map(item => item.policy),
+      Object.keys(acceptedPolicies).map(policy => policy === "sales" ? "sales_purchase" : policy).sort(),
+    );
     assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber_archive_document WHERE subscriber_id=?").get(subscriber.id).n, 0);
     assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber_audit_event WHERE subscriber_id=? AND event_type='registered'").get(subscriber.id).n, 1);
     if (role === "factory") assert.equal(sql.prepare("SELECT business_name FROM subscriber_factory_profile WHERE subscriber_id=?").get(subscriber.id).business_name, "factory business");
@@ -111,6 +117,30 @@ test("all six simplified roles activate once after Google, email OTP, and requir
     "registration_complete");
   }
   assert.deepEqual(sql.prepare("PRAGMA foreign_key_check").all(), []);
+  return { env, sql };
+}
+
+test("all six simplified roles activate once after Google, email OTP, and required sections", async t => {
+  await verifySixRoleActivation(t, policyVersions);
+});
+
+test("account-only registration issues membership for all six roles without recording commercial policy acceptance", async t => {
+  const { env, sql } = await verifySixRoleActivation(t, { terms: "accounts-test", privacy: "privacy-test" }, {
+    GOOGLE_ACCOUNT_ONLY_REGISTRATION: "true",
+    GOOGLE_REGISTRATION_REQUIRED: "true",
+  });
+  const auth = { ...env, GOOGLE_AUTH_ENABLED: "true", GOOGLE_PENDING_ENROLLMENT_ENABLED: "true",
+    GOOGLE_CLIENT_ID: "test.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "synthetic-secret-value" };
+  assert.ok(googleAuthConfigured(auth));
+  assert.equal(googleAuthConfigured({ ...auth, GOOGLE_REGISTRATION_POLICY_VERSIONS: "" }), false);
+  assert.equal(googleAuthConfigured({ ...auth, PAYMENTS_ENABLED: "true" }), false);
+
+  sql.exec(`INSERT INTO subscriber (id, role, phone, full_name, governorate_code, district_code, address, created_at)
+    VALUES ('legacy-check', 'consumer', '+201000000077', 'Test', 'g', 'd', 'Test', 1);
+    INSERT INTO subscriber_policy_acceptance VALUES ('legacy-check', 'terms', 'accounts-test', 1),
+      ('legacy-check', 'privacy', 'privacy-test', 1);`);
+  assert.throws(() => sql.exec("UPDATE subscriber SET state = 'active', phone_verified_at=1 WHERE id='legacy-check'"),
+    /required policy acceptances are missing/);
 });
 
 test("simplified completion still requires every confirmed section, email phone authorization, and approved policies", async t => {
