@@ -31,11 +31,21 @@ function response(status, { error, location, body, cookies = [] }) {
   return new Response(null, { status, headers });
 }
 
+export function googleOAuthClientStatus(env) {
+  const clientIdValid = /^[a-zA-Z0-9_-]{1,200}\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID ?? "");
+  return {
+    clientIdValid,
+    clientIdMatches: clientIdValid && env.GOOGLE_CLIENT_ID === env.GOOGLE_EXPECTED_CLIENT_ID,
+    clientSecretConfigured: typeof env.GOOGLE_CLIENT_SECRET === "string" && env.GOOGLE_CLIENT_SECRET.length >= 16,
+  };
+}
+
 export function googleAuthConfigured(env) {
+  const client = googleOAuthClientStatus(env);
   return (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION !== "true" || Boolean(approvedVersions(env))) &&
     env.GOOGLE_AUTH_ENABLED === "true" && (env.ACCOUNTS_ENABLED === "true" || env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true") && env.DB &&
-    /^[a-zA-Z0-9_-]{1,200}\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID ?? "") &&
-    typeof env.GOOGLE_CLIENT_SECRET === "string" && env.GOOGLE_CLIENT_SECRET.length >= 16;
+    client.clientIdValid && client.clientSecretConfigured &&
+    (env.GOOGLE_EXPECTED_CLIENT_ID === undefined || client.clientIdMatches);
 }
 
 function logGoogleFailure(env, code) {

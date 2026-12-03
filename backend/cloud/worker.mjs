@@ -10,7 +10,7 @@ import { handleDirectEmailRegistration } from "../directEmailRegistration.mjs";
 import { handleGmailSmtpOwnerTest } from "../gmailSmtpOwnerTest.mjs";
 import { handleOwnerAuthentication } from "../ownerAuthentication.mjs";
 import { handleOwnerAdministration } from "../ownerAdministrationApi.mjs";
-import { googleAuthConfigured, handleGoogleAuth } from "../googleAuthApi.mjs";
+import { googleAuthConfigured, googleOAuthClientStatus, handleGoogleAuth } from "../googleAuthApi.mjs";
 import { approvedVersions } from "../googleRegistrationSubmission.mjs";
 
 import { phoneEmailDeliveryConfigured } from "../providers/phoneAuthorizationEmail.mjs";
@@ -61,10 +61,16 @@ export default {
         const directEmailEnabled = env.GOOGLE_REGISTRATION_REQUIRED !== "true" && env.DIRECT_EMAIL_REGISTRATION_ENABLED === "true" &&
           env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED === "true" && Boolean(approvedVersions(env)) &&
           phoneEmailDeliveryConfigured(env) && Boolean(env.DB);
+        let oauthBinding;
+        if (env.GOOGLE_EXPECTED_CLIENT_ID !== undefined) {
+          const { clientIdMatches, clientSecretConfigured } = googleOAuthClientStatus(env);
+          oauthBinding = { clientIdMatches, clientSecretConfigured };
+        }
         return json(200, {
           enrollmentEnabled: directEmailEnabled || (Boolean(googleAuthConfigured(env)) &&
             env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true" && phoneEmailDeliveryConfigured(env)),
           directEmailEnabled,
+          ...(oauthBinding && { oauthBinding }),
         });
       }
 
