@@ -95,6 +95,11 @@ export async function googleRegistrationSubmission(env, proof, method, input, no
   if (!input || input.accepted !== true || !Number.isSafeInteger(input.revision) || input.revision < 1) {
     return { status: 400, body: { error: "invalid_submission" } };
   }
+  // The age assertion is collected with Terms acceptance, then bound to accepted_at.
+  // No age prompt is needed before Google sign-in or phone verification.
+  if (accountOnly && input.ageEligible !== true) {
+    return { status: 403, body: { error: "adult_confirmation_required" } };
+  }
   const policies = Object.keys(versions);
   if (Object.keys(input.policyVersions ?? {}).length !== policies.length ||
       !policies.every(key => input.policyVersions[key] === versions[key])) {

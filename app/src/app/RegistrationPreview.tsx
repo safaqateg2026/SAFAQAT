@@ -164,6 +164,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
     const unhandled = form.dispatchEvent(new CustomEvent("safaqat-submit-registration", {
       cancelable: true,
       detail: {
+        ageEligible: adultOnly ? accepted : undefined,
         done: (submission?: SubmissionReceipt, error?: string) => {
           setSaving(undefined);
           if (submission) {
@@ -175,6 +176,8 @@ export default function RegistrationPreview({ role, language, initialVehicleType
             setAccepted(false);
             setCompletionMessage(ar ? "تغيرت البيانات أو السياسات. أعد تحميل الصفحة وراجعها."
               : "The draft or policies changed. Reload and review them before submitting.");
+          } else if (error === "adult_confirmation_required") {
+            setCompletionMessage(ar ? "يلزم استيفاء شرط الأهلية الوارد في شروط الاستخدام." : "The Terms of Use eligibility requirement must be met.");
           } else if (error === "submission_conflict" || error === "existing_account") {
             setCompletionMessage(ar ? "تعذر إرسال التسجيل. تواصل مع الدعم للتحقق من الحساب."
               : "Registration could not be submitted. Contact support to check the account.");
@@ -215,7 +218,7 @@ export default function RegistrationPreview({ role, language, initialVehicleType
         {" · "}
         <a href="/terms/" target="_blank" rel="noopener noreferrer">{copy.terms}</a>
       </p>}
-      <GmailVerification language={language} adultOnly={adultOnly} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail} canRestartEnrollment={canRestartEnrollment}
+      <GmailVerification language={language} googleEnabled={googleEnabled} verifiedEmail={verifiedEmail} canRestartEnrollment={canRestartEnrollment}
         onConfirmed={onEmailConfirmed} />
       {embeddedAndroid && <p role="note">{ar ? "افتح الصفحة في متصفح هاتفك لمتابعة توثيق Google." : "Open this page in your phone browser to continue Google verification."}</p>}
     </fieldset>),
@@ -305,8 +308,8 @@ export default function RegistrationPreview({ role, language, initialVehicleType
               : (ar ? "راجع السياسات وحدد الموافقة لإرسال التسجيل للمراجعة." : "Review and accept the policies to submit for review.")}</p>
           <label><input type="checkbox" checked={accepted} disabled={Boolean(saving)}
             onChange={event => setAccepted(event.target.checked)} />
-            {ar ? "أوافق على جميع الشروط والأحكام والسياسات المذكورة أعلاه"
-              : "I agree to all the terms and policies listed above."}</label>
+            {ar ? `أوافق على الشروط وسياسات الخدمة المشار إليها، وأقر باطلاعي على إشعار الخصوصية${adultOnly ? "، وأؤكد أنني بلغت 18 عامًا أو أكثر" : ""}.`
+              : `I accept the referenced terms and service policies and acknowledge the Privacy Notice${adultOnly ? ", and confirm that I am at least 18 years old" : ""}.`}</label>
           <button type="button" className="registration-confirm-basics" aria-describedby="registration-completion-status"
             disabled={!canSubmit || !phoneReady || !accepted || !requiredConfirmed || Boolean(saving)}
             aria-busy={saving === "submission"} onClick={submitRegistration}>

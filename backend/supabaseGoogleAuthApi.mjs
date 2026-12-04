@@ -151,12 +151,6 @@ async function start(request, env, now) {
   if (url.searchParams.size !== 1 || !roles.has(role) || !supabaseRegistrationConfigured(env)) {
     return response(400, { error: "invalid_request" });
   }
-  const contentType = request.headers.get("Content-Type")?.split(";")[0].trim();
-  const bytes = contentType === "application/x-www-form-urlencoded" && await readBoundedBody(request, 64);
-  if (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" &&
-      (!bytes || new TextDecoder().decode(bytes) !== "adult=1")) {
-    return response(403, { error: "adult_confirmation_required" });
-  }
   const ip = request.headers.get("CF-Connecting-IP");
   if (!/^[0-9a-f:.]{3,64}$/i.test(ip ?? "")) return response(503, { error: "service_unavailable" });
   const rateKey = await crypto.subtle.importKey("raw", encoder.encode(env.AUTH_HMAC_SECRET),
@@ -199,12 +193,8 @@ async function browseStart(request, env, now) {
   const bytes = contentType === "application/x-www-form-urlencoded" && await readBoundedBody(request, 1024);
   if (!bytes) return response(400, { error: "invalid_request" });
   const form = new URLSearchParams(new TextDecoder().decode(bytes));
-  if ([...form.keys()].some(key => !["adult", "return_to"].includes(key)) ||
-      form.getAll("adult").length > 1 || form.getAll("return_to").length > 1) {
+  if ([...form.keys()].some(key => key !== "return_to") || form.getAll("return_to").length > 1) {
     return response(400, { error: "invalid_request" });
-  }
-  if (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" && form.get("adult") !== "1") {
-    return response(403, { error: "adult_confirmation_required" });
   }
   const returnPath = safeBrowseReturnPath(form.get("return_to")) ?? "/marketplace/";
   const ip = request.headers.get("CF-Connecting-IP");
@@ -284,15 +274,6 @@ async function enrollmentStart(request, env, now, fetcher) {
   }
   if (!supabaseRegistrationConfigured(env) || !phoneEmailDeliveryConfigured(env)) {
     return response(303, { location: enrollmentLocation(role, "enrollment_disabled") });
-  }
-  const contentType = request.headers.get("Content-Type")?.split(";")[0].trim();
-  const bytes = contentType === "application/x-www-form-urlencoded" && await readBoundedBody(request, 64);
-  if (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" &&
-      (!bytes || new TextDecoder().decode(bytes) !== "adult=1")) {
-    return response(303, { location: enrollmentLocation(role, "adult_confirmation_required") });
-  }
-  if (bytes && new TextDecoder().decode(bytes) !== "adult=1") {
-    return response(400, { error: "invalid_request" });
   }
   const token = readSupabaseSession(request);
   if (!token) return response(303, { location: enrollmentLocation(role, "google_session_required") });

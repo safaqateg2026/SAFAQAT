@@ -402,7 +402,7 @@ test("only the verified staging tester can restart enrollment, while other users
   assert.equal(sql.prepare("SELECT count(*) AS n FROM subscriber").get().n, 1);
 });
 
-test("adult account-only OAuth cannot start without age confirmation for any subscriber role", async t => {
+test("account-only OAuth starts without a separate age prompt and preserves the server eligibility check", async t => {
   const { env, sql } = setup(t);
   Object.assign(env, {
     GOOGLE_ACCOUNT_ONLY_REGISTRATION: "true",
@@ -418,14 +418,7 @@ test("adult account-only OAuth cannot start without age confirmation for any sub
   }), env, { clock: () => now });
   const roles = ["consumer", "merchant", "supplier", "courier", "sales_representative", "factory"];
   for (const role of roles) {
-    const rejected = await submit(role, "adult=0");
-    assert.equal(rejected.status, 403);
-    assert.equal((await rejected.json()).error, "adult_confirmation_required");
-    assert.equal(rejected.headers.get("Set-Cookie"), null);
-  }
-  assert.equal(sql.prepare("SELECT count(*) AS total FROM subscriber_google_flow").get().total, 0);
-  for (const role of roles) {
-    const started = await submit(role, "adult=1");
+    const started = await submit(role, "");
     assert.equal(started.status, 303);
     const authorize = new URL(started.headers.get("Location"), origin);
     const state = authorize.searchParams.get("state");
@@ -437,4 +430,5 @@ test("adult account-only OAuth cannot start without age confirmation for any sub
     assert.match(google.searchParams.get("nonce"), /^adult_[a-zA-Z0-9_-]{43}$/);
     assert.ok(state);
   }
+  assert.equal(sql.prepare("SELECT count(*) AS total FROM subscriber_google_flow").get().total, roles.length);
 });

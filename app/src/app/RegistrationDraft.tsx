@@ -194,8 +194,10 @@ export default function RegistrationDraft({ role, language, children }: {
     async function submit(event: Event) {
       event.preventDefault();
       const { done } = (event as CustomEvent<{
+        ageEligible?: boolean;
         done: (receipt?: SubmissionReceipt, error?: string) => void;
       }>).detail;
+      const { ageEligible } = (event as CustomEvent<{ ageEligible?: boolean }>).detail;
       const policyVersions = draft?.completion?.policyVersions;
       if (closed || submitting || confirming || conflict || !policyVersions) {
         done(undefined, conflict ? "draft_conflict" : "registration_disabled");
@@ -216,7 +218,7 @@ export default function RegistrationDraft({ role, language, children }: {
         const response = await fetch(completionUrl, {
           method: "POST", cache: "no-store",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ accepted: true, revision: revision.value, policyVersions }),
+          body: JSON.stringify({ accepted: true, ...(ageEligible === true ? { ageEligible: true } : {}), revision: revision.value, policyVersions }),
         });
         const result = await response.json();
         const activated = result.submission?.state === "active" &&

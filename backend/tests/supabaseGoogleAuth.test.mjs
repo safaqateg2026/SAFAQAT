@@ -39,7 +39,7 @@ async function start(env, role = "consumer") {
   const response = await handleSupabaseGoogleAuth(new Request(`${route}/start?role=${role}`, {
     method: "POST",
     headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.8", "Content-Type": "application/x-www-form-urlencoded" },
-    body: "adult=1",
+    body: "",
   }), env, { clock: () => now });
   return response;
 }
@@ -104,13 +104,14 @@ test("Supabase callback validates a Google identity and returns the existing rol
   assert.equal(database, env.DB);
 });
 
-test("adult and origin checks reject before starting Supabase Auth", async t => {
+test("Google registration starts without a separate age prompt and remains same-origin only", async t => {
   const { env } = setup(t);
   const noAge = await handleSupabaseGoogleAuth(new Request(`${route}/start?role=consumer`, {
     method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.8", "Content-Type": "application/x-www-form-urlencoded" },
-    body: "adult=0",
+    body: "",
   }), env, { clock: () => now });
-  assert.equal(noAge.status, 403);
+  assert.equal(noAge.status, 303);
+  assert.equal(new URL(noAge.headers.get("Location")).searchParams.get("provider"), "google");
   const wrongOrigin = await handleSupabaseGoogleAuth(new Request(`${route}/start?role=consumer`, {
     method: "POST", headers: { Origin: "https://attacker.example", "CF-Connecting-IP": "192.0.2.8", "Content-Type": "application/x-www-form-urlencoded" },
     body: "adult=1",
@@ -123,14 +124,9 @@ test("browse-only sign-in works with enrollment disabled and creates no subscrib
   env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED = "false";
   env.GOOGLE_PENDING_ENROLLMENT_ENABLED = "false";
   env.ACCOUNTS_ENABLED = "false";
-  const noAgeConfirmation = await handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
-    method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.9", "Content-Type": "application/x-www-form-urlencoded" },
-    body: "adult=0",
-  }), env, { clock: () => now });
-  assert.equal(noAgeConfirmation.status, 403);
   const started = await handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
     method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.9", "Content-Type": "application/x-www-form-urlencoded" },
-    body: "adult=1&return_to=%2Fmarketplace%2Forders%2F",
+    body: "return_to=%2Fmarketplace%2Forders%2F",
   }), env, { clock: () => now });
   assert.equal(started.status, 303);
   const authorize = new URL(started.headers.get("Location"));
@@ -184,7 +180,7 @@ test("browse sign-in rejects an external return target and falls back to the mar
   const { env } = setup(t);
   const started = await handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
     method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.9", "Content-Type": "application/x-www-form-urlencoded" },
-    body: "adult=1&return_to=https%3A%2F%2Fevil.example%2F",
+    body: "return_to=https%3A%2F%2Fevil.example%2F",
   }), env, { clock: () => now });
   assert.equal(started.status, 303);
   assert.match(started.headers.getSetCookie().find(value => value.startsWith("__Host-safaqat_google_return=")),
@@ -195,7 +191,7 @@ test("browse session restores on repeated route checks, clears on sign-out, and 
   const { env } = setup(t);
   const startBrowse = async () => handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
     method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.12", "Content-Type": "application/x-www-form-urlencoded" },
-    body: "adult=1&return_to=%2Fmarketplace%2Faccount%2F",
+    body: "return_to=%2Fmarketplace%2Faccount%2F",
   }), env, { clock: () => now });
   const issueSession = async started => handleSupabaseGoogleAuth(new Request(`${route}/callback?code=synthetic-route-test-code`, {
     headers: { Cookie: [cookie(started, "__Host-safaqat_google_flow="), cookie(started, "__Host-safaqat_google_return=")].join("; ") },
@@ -263,7 +259,7 @@ test("verified Supabase session continues into the selected role without a secon
       Origin: origin, "CF-Connecting-IP": "192.0.2.44", "Content-Type": "application/x-www-form-urlencoded",
       Cookie: `__Host-safaqat_demo_google_session=${sessionToken}`,
     },
-    body: "adult=1",
+    body: "",
   }), env, { clock: () => now, fetcher: async url => {
     authChecks++;
     assert.equal(url, `${project}/auth/v1/user`);
@@ -295,7 +291,7 @@ test("verified Supabase session continues into the selected role without a secon
   });
 });
 
-test("Supabase enrollment handoff rejects missing age confirmation and disabled prerequisites", async t => {
+test("Supabase enrollment handoff starts without an age prompt; final submission keeps eligibility validation", async t => {
   const { env } = setup(t);
   env.GMAIL_APP_PASSWORD = "synthetic-gmail-app-password";
   env.PHONE_EMAIL_CODE_HMAC_SECRET = "12".repeat(32);
@@ -305,11 +301,11 @@ test("Supabase enrollment handoff rejects missing age confirmation and disabled 
       Cookie: `__Host-safaqat_demo_google_session=${"A".repeat(64)}`,
     }, body,
   });
-  const noAge = await handleSupabaseGoogleAuth(request("adult=0"), env, { clock: () => now });
-  assert.equal(noAge.status, 303);
-  assert.equal(noAge.headers.get("Location"), "/?registration=consumer&enrollment_error=adult_confirmation_required");
+  const handoff = await handleSupabaseGoogleAuth(request(""), env, { clock: () => now });
+  assert.equal(handoff.status, 303);
+  assert.equal(handoff.headers.get("Location"), "/?registration=consumer&enrollment_error=google_status_unavailable");
   env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED = "false";
-  const disabled = await handleSupabaseGoogleAuth(request("adult=1"), env, { clock: () => now });
+  const disabled = await handleSupabaseGoogleAuth(request(""), env, { clock: () => now });
   assert.equal(disabled.status, 303);
   assert.equal(disabled.headers.get("Location"), "/?registration=consumer&enrollment_error=enrollment_disabled");
 });
@@ -318,7 +314,7 @@ test("browse callback reports a safe PKCE exchange stage code", async t => {
   const { env } = setup(t);
   const started = await handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
     method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.10", "Content-Type": "application/x-www-form-urlencoded" },
-    body: "adult=1",
+    body: "return_to=%2Fmarketplace%2F",
   }), env, { clock: () => now });
   const diagnostics = [];
   const warn = console.warn;
@@ -348,7 +344,7 @@ test("browse callback classifies server-side Supabase transport failures without
   const { env } = setup(t);
   const started = await handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
     method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.10", "Content-Type": "application/x-www-form-urlencoded" },
-    body: "adult=1",
+    body: "return_to=%2Fmarketplace%2F",
   }), env, { clock: () => now });
   const diagnostics = [];
   const warn = console.warn;

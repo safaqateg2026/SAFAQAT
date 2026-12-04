@@ -285,8 +285,6 @@
 .safaqat-dialog p { margin: 0; line-height: 1.8; }
 .safaqat-close { position: absolute; inset-inline-end: 10px; top: 4px; min-width: 36px; border: 0; background: transparent; color: #fff; font-size: 1.875rem; cursor: pointer; }
 .safaqat-google-consent { margin-top: 18px; }
-.safaqat-google-age { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; text-align: start; line-height: 1.6; }
-.safaqat-google-age input { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 3px; accent-color: #f3bd3e; }
 .safaqat-google-submit, .safaqat-google-session-actions a, .safaqat-google-session-actions button {
   min-height: 46px; padding: 9px 16px; border: 1px solid #ffd36e; border-radius: 12px;
   color: #fff; background: #2d1237; font: 700 1rem Tahoma, Arial, sans-serif; cursor: pointer;

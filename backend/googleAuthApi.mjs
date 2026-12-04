@@ -3,7 +3,6 @@ import { reserveAuthAttempt } from "./authRateLimit.mjs";
 import { base64url, exchangeGoogleCode, GoogleEndpointError, verifyGoogleIdentity } from "./googleOidc.mjs";
 import { adultRegistrationNoncePrefix, isAdultRegistrationNonce, googleFlowCookie, googleRegistrationCookie, readGoogleFlowCookie, readGoogleRegistrationCookie } from "./googleRegistration.mjs";
 import { createSessionSecret, digestSessionToken, findActiveSession, issueVerifiedSession } from "./sessions.mjs";
-import { readBoundedBody } from "./providers/webhookSecurity.mjs";
 import { readSessionCookie, writeSessionCookie } from "./sessionCookie.mjs";
 
 const root = "/api/auth/google";
@@ -70,13 +69,6 @@ async function start(request, env, now, redirectUri) {
     return response(400, { error: "invalid_request" });
   }
   const adultOnly = env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true";
-  if (adultOnly && mode !== "restart") {
-    const contentType = request.headers.get("Content-Type")?.split(";")[0].trim();
-    const body = contentType === "application/x-www-form-urlencoded" && await readBoundedBody(request, 64);
-    if (!body || new TextDecoder().decode(body) !== "adult=1") {
-      return response(403, { error: "adult_confirmation_required" });
-    }
-  }
   const pending = !mode && role && await pendingProof(request, env, now);
   if (pending && (!adultOnly || isAdultRegistrationNonce(pending.nonce))) {
     if (pending.registration_role !== role) {

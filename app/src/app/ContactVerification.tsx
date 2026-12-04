@@ -214,31 +214,18 @@ function GoogleMark() {
   return <svg aria-hidden="true" viewBox="0 0 48 48" className="google-mark"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.25 5.48-4.72 7.18l7.66 5.94c4.47-4.13 7.1-10.2 7.1-17.59z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.2A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.86l-7.66-5.94c-2.13 1.43-4.85 2.27-8.24 2.27-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>;
 }
 
-export function GmailVerification({ language, googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false, adultOnly = false,
+export function GmailVerification({ language, googleEnabled = false, verifiedEmail = "", canRestartEnrollment = false,
   onConfirmed }: {
   language: Language; googleEnabled?: boolean; verifiedEmail?: string;
-  canRestartEnrollment?: boolean; adultOnly?: boolean;
+  canRestartEnrollment?: boolean;
   onConfirmed?: (email: string | null) => void;
 }) {
   const copy = registrationMessages[language];
   const ar = language === "ar";
   const verifiedLabel = ar ? "تم توثيق البريد الإلكتروني" : "Email verified";
   const [email, setEmail] = useState(verifiedEmail);
-  const [adultConfirmed, setAdultConfirmed] = useState(false);
-  const adultForm = verifiedEmail ? "safaqat-google-switch" : "safaqat-google-sign-in";
-  const adultConfirmation = adultOnly && <label>
-    <input type="checkbox" name="adult" value="1" form={adultForm} required disabled={!googleEnabled}
-      checked={adultConfirmed} onChange={event => setAdultConfirmed(event.target.checked)} />
-    {ar ? "أؤكد أن عمري 18 سنة أو أكثر." : "I confirm I am 18 or older."}
-  </label>;
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    setEmail(verifiedEmail);
-    setConfirmed(false);
-    setError("");
-    onConfirmed?.(null);
-  }, [verifiedEmail, onConfirmed]);
   const matchesVerifiedEmail = Boolean(verifiedEmail) && email.trim().toLowerCase() === verifiedEmail.trim().toLowerCase();
   function confirmEmail() {
     if (!matchesVerifiedEmail) {
@@ -251,7 +238,7 @@ export function GmailVerification({ language, googleEnabled = false, verifiedEma
     onConfirmed?.(verifiedEmail);
   }
   return <section className="registration-contact-section" aria-label={copy.gmailVerification}>
-    {(!adultOnly || verifiedEmail) && <label className="registration-email-autofill-label">{copy.email}
+    {verifiedEmail && <label className="registration-email-autofill-label">{copy.email}
       <input name="email" type="email" autoComplete="email" inputMode="email" dir="ltr"
         aria-label={copy.email} aria-describedby="registration-email-status" required maxLength={254}
         value={email} onChange={event => { setEmail(event.target.value); setConfirmed(false); setError(""); onConfirmed?.(null); }} />
@@ -263,8 +250,7 @@ export function GmailVerification({ language, googleEnabled = false, verifiedEma
           <span aria-hidden="true">✓</span>
         </button>
         <div className="registration-google-actions">
-          {adultConfirmation}
-          <button type="submit" form="safaqat-google-switch" disabled={adultOnly && !adultConfirmed}>{ar ? "تبديل الحساب" : "Switch account"}</button>
+          <button type="submit" form="safaqat-google-switch">{ar ? "تبديل الحساب" : "Switch account"}</button>
           {canRestartEnrollment && (
             <button type="submit" form="safaqat-google-restart">{ar ? "بدء التسجيل من جديد" : "Restart enrollment"}</button>
           )}
@@ -272,8 +258,7 @@ export function GmailVerification({ language, googleEnabled = false, verifiedEma
       </> : <button type="button" className="registration-email-confirm" disabled={!matchesVerifiedEmail}
         onClick={confirmEmail}>{ar ? "تأكيد هذا البريد الإلكتروني" : "Confirm this email"}</button>}
     </> : <>
-      {adultConfirmation}
-      <button type="submit" form="safaqat-google-sign-in" className="registration-google-button" disabled={!googleEnabled || (adultOnly && !adultConfirmed)}>
+      <button type="submit" form="safaqat-google-sign-in" className="registration-google-button" disabled={!googleEnabled}>
       <GoogleMark />{ar ? "المتابعة باستخدام Google" : "Continue with Google"}
       </button>
     </>}

@@ -73,8 +73,12 @@ async function verifySixRoleActivation(t, acceptedPolicies, flags = {}) {
       digest: account.digest,
       nonce,
     };
-    const input = { accepted: true, revision: 1, policyVersions: acceptedPolicies };
+    const input = { accepted: true, revision: 1, policyVersions: acceptedPolicies,
+      ...(flags.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" ? { ageEligible: true } : {}) };
     if (flags.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true") {
+      const noTermsAge = await googleRegistrationSubmission(env, proof, "POST",
+        { accepted: true, revision: 1, policyVersions: acceptedPolicies }, now);
+      assert.equal(noTermsAge.body.error, "adult_confirmation_required");
       const missingAge = await googleRegistrationSubmission(env, { ...proof, nonce: "legacy" }, "POST", input, now);
       assert.equal(missingAge.body.error, "adult_confirmation_required");
       if (role === "consumer") {
