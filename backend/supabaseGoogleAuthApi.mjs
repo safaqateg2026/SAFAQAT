@@ -12,6 +12,7 @@ const prefix = "/api/auth/google";
 const demoOrigin = "https://safaqat-testing.pages.dev";
 const demoSupabaseUrl = "https://yeahyeyvzohofocpberr.supabase.co";
 const sessionCookieName = "__Host-safaqat_demo_google_session";
+const browseReturnCookieName = "__Host-safaqat_google_return";
 const roles = new Set(["merchant", "supplier", "courier", "consumer", "sales_representative", "factory"]);
 const encoder = new TextEncoder();
 const callbackSeconds = 600;
@@ -54,7 +55,30 @@ function failure(reason) {
     "flow_state", "flow_cookie_missing", "flow_lookup_failed", "flow_expired"]);
   console.warn("safaqat_demo_google_auth_failure", { reason: allowed.has(reason) ? reason : "provider_denied" });
   return response(303, { location: "/?google=failed&reason=" + (allowed.has(reason) ? reason : "provider_denied"),
-    cookies: [googleFlowCookie("", 0), googleRegistrationCookie("", 0)] });
+    cookies: [googleFlowCookie("", 0), googleRegistrationCookie("", 0), browseReturnCookie("", 0)] });
+}
+
+function safeBrowseReturnPath(value) {
+  if (typeof value !== "string" || value.length > 512 || !value.startsWith("/")) return null;
+  try {
+    const target = new URL(value, demoOrigin);
+    if (target.origin !== demoOrigin || target.hash || target.username || target.password ||
+        !/^\/marketplace\/(?:orders|messages|account)\/?$/.test(target.pathname)) return null;
+    return target.pathname + target.search;
+  } catch { return null; }
+}
+
+function browseReturnCookie(path, maxAge) {
+  const value = path ? encodeURIComponent(path) : "";
+  return `${browseReturnCookieName}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+}
+
+function readBrowseReturnPath(request) {
+  const entries = (request.headers.get("Cookie") ?? "").split(";")
+    .map(entry => entry.trim()).filter(entry => entry.startsWith(browseReturnCookieName + "="));
+  if (entries.length !== 1) return null;
+  try { return safeBrowseReturnPath(decodeURIComponent(entries[0].slice(browseReturnCookieName.length + 1))); }
+  catch { return null; }
 }
 
 async function sanitizedSupabaseError(response) {
@@ -165,13 +189,18 @@ async function browseStart(request, env, now) {
     return response(request.method === "POST" ? 403 : 405, { error: "origin_denied" });
   }
   if (url.search || !supabaseAuthConfigured(env)) return response(503, { error: "google_signin_unavailable" });
-  if (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true") {
-    const contentType = request.headers.get("Content-Type")?.split(";")[0].trim();
-    const bytes = contentType === "application/x-www-form-urlencoded" && await readBoundedBody(request, 64);
-    if (!bytes || new TextDecoder().decode(bytes) !== "adult=1") {
-      return response(403, { error: "adult_confirmation_required" });
-    }
+  const contentType = request.headers.get("Content-Type")?.split(";")[0].trim();
+  const bytes = contentType === "application/x-www-form-urlencoded" && await readBoundedBody(request, 1024);
+  if (!bytes) return response(400, { error: "invalid_request" });
+  const form = new URLSearchParams(new TextDecoder().decode(bytes));
+  if ([...form.keys()].some(key => !["adult", "return_to"].includes(key)) ||
+      form.getAll("adult").length > 1 || form.getAll("return_to").length > 1) {
+    return response(400, { error: "invalid_request" });
   }
+  if (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" && form.get("adult") !== "1") {
+    return response(403, { error: "adult_confirmation_required" });
+  }
+  const returnPath = safeBrowseReturnPath(form.get("return_to")) ?? "/marketplace/";
   const ip = request.headers.get("CF-Connecting-IP");
   if (!/^[0-9a-f:.]{3,64}$/i.test(ip ?? "")) return response(503, { error: "service_unavailable" });
   const rateKey = await crypto.subtle.importKey("raw", encoder.encode(env.AUTH_HMAC_SECRET),
@@ -200,7 +229,9 @@ async function browseStart(request, env, now) {
   authorize.searchParams.set("redirect_to", env.APP_ORIGIN);
   authorize.searchParams.set("code_challenge", challenge);
   authorize.searchParams.set("code_challenge_method", "s256");
-  return response(303, { location: authorize.href, cookies: [googleFlowCookie(flow.token, callbackSeconds)] });
+  return response(303, { location: authorize.href, cookies: [
+    googleFlowCookie(flow.token, callbackSeconds), browseReturnCookie(returnPath, callbackSeconds),
+  ] });
 }
 
 function readSupabaseSession(request) {
@@ -271,7 +302,9 @@ async function browseLogout(request, env, fetcher) {
       });
     } catch { /* Clear the browser session even if provider revocation is unavailable. */ }
   }
-  return response(303, { location: "/", cookies: [sessionCookie("", 0), googleFlowCookie("", 0)] });
+  return response(303, { location: "/", cookies: [
+    sessionCookie("", 0), googleFlowCookie("", 0), browseReturnCookie("", 0),
+  ] });
 }
 
 async function callback(request, env, now, fetcher) {
@@ -364,8 +397,9 @@ async function callback(request, env, now, fetcher) {
       console.warn("safaqat_demo_google_session_token_rejected");
       return failure("identity_invalid");
     }
-    return response(303, { location: "/?google=signed_in", cookies: [
-      googleFlowCookie("", 0), googleRegistrationCookie("", 0),
+    const returnPath = readBrowseReturnPath(request) ?? "/marketplace/";
+    return response(303, { location: returnPath, cookies: [
+      googleFlowCookie("", 0), googleRegistrationCookie("", 0), browseReturnCookie("", 0),
       sessionCookie(tokenResponse.access_token, expiresIn),
     ] });
   }

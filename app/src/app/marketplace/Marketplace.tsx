@@ -10,6 +10,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { memo, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { categories, copy, labels, products, roles, type Language, type Product, type Section } from "./content";
 import Selection from "./Selection";
+import { useMarketplaceAuth } from "./MarketplaceAuthProvider";
 import "./marketplace.css";
 
 const CoverageMap = dynamic(() => import("./CoverageMap"), { loading: () => <div className="mp-map mp-map-reserved" aria-hidden="true" /> });
@@ -24,7 +25,6 @@ type Translate = (value: readonly [string, string]) => string;
 const root = "/marketplace/";
 const cartKey = "safaqat.marketplace.preview-cart.v1";
 const languageKey = "safaqat-language";
-const privateSections = new Set<View>(["orders", "messages", "account"]);
 const navigation = [
   ["dashboard", "home"], ["categories", "layers"], ["cart", "cart"],
   ["orders", "clipboard"], ["messages", "message"], ["account", "user"],
@@ -90,8 +90,8 @@ export default function Marketplace({ section, governorates }: { section: View; 
   const [cart, setCart] = useState<Cart>({});
   const [announcement, setAnnouncement] = useState("");
   const [nearbyFilter, setNearbyFilter] = useState<"all" | "requests" | "offers">("all");
-  const [sessionCheck, setSession] = useState<{ view: View; result: "guest" | "active" } | null>(null);
-  const session = sessionCheck?.view === section ? sessionCheck.result : "loading";
+  const auth = useMarketplaceAuth();
+  const session = auth.state;
   const t: Translate = useCallback(value => value[lang === "ar" ? 0 : 1], [lang]);
   const applyQuery = useCallback((search: string) => {
     const params = new URLSearchParams(search);
@@ -121,26 +121,6 @@ export default function Marketplace({ section, governorates }: { section: View; 
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
   }, [lang]);
-
-  useEffect(() => {
-    if (!privateSections.has(section)) return;
-    const controller = new AbortController();
-    async function check() {
-      try {
-        const response = await fetch("/api/account/session", {
-          cache: "no-store", credentials: "same-origin", signal: controller.signal,
-        });
-        const result = response.ok ? await response.json() : null;
-        if (!controller.signal.aborted) {
-          setSession({ view: section, result: result && typeof result.role === "string" && result.expiresAt * 1000 > Date.now() ? "active" : "guest" });
-        }
-      } catch {
-        if (!controller.signal.aborted) setSession({ view: section, result: "guest" });
-      }
-    }
-    void check();
-    return () => controller.abort();
-  }, [section]);
 
   function changeLanguage() {
     const next = lang === "ar" ? "en" : "ar";
@@ -290,11 +270,23 @@ export default function Marketplace({ section, governorates }: { section: View; 
       break;
     default: {
       const accessPanel = <section className="mp-panel mp-empty mp-private" data-access={session}>
-        <Icon name={session === "active" ? navigation.find(([view]) => view === section)?.[1] ?? "box" : "lock"} />
-        <p>{t(session === "loading" ? copy.session : session === "active" ? copy.empty : copy.private)}</p>
-        {session === "guest" && <a className="mp-gold" href="/">{t(copy.signIn)}</a>}
+        <Icon name={session === "member" ? navigation.find(([view]) => view === section)?.[1] ?? "box" : "lock"} />
+        {session === "google_only" ? <>
+          <p>{t(copy.googleOnly)}</p>
+          <p><bdi dir="ltr">{auth.email}</bdi></p>
+          <p>{t(auth.enrollmentEnabled ? copy.chooseRole : copy.enrollmentDisabled)}</p>
+          {auth.enrollmentEnabled && <a className="mp-gold" href="/">{t(copy.chooseRoleButton)}</a>}
+          <form method="post" action="/api/auth/google/browse/logout">
+            <button className="mp-text" type="submit">{t(copy.signOut)}</button>
+          </form>
+        </> : <>
+          <p>{t(session === "loading" ? copy.session : session === "member" ? copy.empty : session === "unavailable" ? copy.authUnavailable : copy.private)}</p>
+          {session === "guest" && auth.googleEnabled && <Link prefetch={false} className="mp-gold"
+            href={"/?auth=google&return_to=" + encodeURIComponent(href(section))}>{t(copy.signIn)}</Link>}
+          {session === "unavailable" && <button className="mp-text" type="button" onClick={() => void auth.refresh()}>{t(copy.tryAgain)}</button>}
+        </>}
       </section>;
-      body = section === "account" && session === "active"
+      body = section === "account" && session === "member"
         ? <MembershipUpgradePath language={lang}>{accessPanel}</MembershipUpgradePath>
         : accessPanel;
     }

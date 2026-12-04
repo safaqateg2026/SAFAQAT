@@ -129,17 +129,20 @@ test("browse-only sign-in works with enrollment disabled and creates no subscrib
   assert.equal(noAgeConfirmation.status, 403);
   const started = await handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
     method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.9", "Content-Type": "application/x-www-form-urlencoded" },
-    body: "adult=1",
+    body: "adult=1&return_to=%2Fmarketplace%2Forders%2F",
   }), env, { clock: () => now });
   assert.equal(started.status, 303);
   const authorize = new URL(started.headers.get("Location"));
   assert.equal(authorize.searchParams.get("provider"), "google");
   assert.equal(authorize.searchParams.get("redirect_to"), origin);
   assert.equal(sql.prepare("SELECT draft_role FROM subscriber_google_flow").get().draft_role, null);
+  assert.match(started.headers.getSetCookie().find(value => value.startsWith("__Host-safaqat_google_return=")),
+    /Secure; HttpOnly; SameSite=Lax; Max-Age=600/);
 
   const flowCookie = cookie(started, "__Host-safaqat_google_flow=");
+  const returnCookie = cookie(started, "__Host-safaqat_google_return=");
   const callback = await handleSupabaseGoogleAuth(new Request(`${route}/callback?code=demo-browse-code`, {
-    headers: { Cookie: flowCookie },
+    headers: { Cookie: flowCookie + "; " + returnCookie },
   }), env, { clock: () => now, fetcher: async url => {
     assert.equal(url, `${project}/auth/v1/token?grant_type=pkce`);
     return Response.json({
@@ -154,12 +157,13 @@ test("browse-only sign-in works with enrollment disabled and creates no subscrib
     });
   } });
   assert.equal(callback.status, 303);
-  assert.equal(callback.headers.get("Location"), "/?google=signed_in");
+  assert.equal(callback.headers.get("Location"), "/marketplace/orders/");
   const sessionCookie = cookie(callback, "__Host-safaqat_demo_google_session=");
   assert.match(callback.headers.getSetCookie().find(value => value.startsWith("__Host-safaqat_demo_google_session=")),
     /Secure; HttpOnly; SameSite=Lax; Max-Age=3600/);
   assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber").get().count, 0);
   assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber_google_flow").get().count, 0);
+  assert.ok(callback.headers.getSetCookie().some(value => value.startsWith("__Host-safaqat_google_return=") && value.includes("Max-Age=0")));
 
   const status = await handleSupabaseGoogleAuth(new Request(`${route}/browse/status`, {
     headers: { Cookie: sessionCookie },
@@ -173,6 +177,77 @@ test("browse-only sign-in works with enrollment disabled and creates no subscrib
     });
   } });
   assert.deepEqual(await status.json(), { state: "signed_in", email: "browse@example.test" });
+});
+
+test("browse sign-in rejects an external return target and falls back to the marketplace", async t => {
+  const { env } = setup(t);
+  const started = await handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
+    method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.9", "Content-Type": "application/x-www-form-urlencoded" },
+    body: "adult=1&return_to=https%3A%2F%2Fevil.example%2F",
+  }), env, { clock: () => now });
+  assert.equal(started.status, 303);
+  assert.match(started.headers.getSetCookie().find(value => value.startsWith("__Host-safaqat_google_return=")),
+    /%2Fmarketplace%2F/);
+});
+
+test("browse session restores on repeated route checks, clears on sign-out, and permits a new sign-in", async t => {
+  const { env } = setup(t);
+  const startBrowse = async () => handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
+    method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.12", "Content-Type": "application/x-www-form-urlencoded" },
+    body: "adult=1&return_to=%2Fmarketplace%2Faccount%2F",
+  }), env, { clock: () => now });
+  const issueSession = async started => handleSupabaseGoogleAuth(new Request(`${route}/callback?code=synthetic-route-test-code`, {
+    headers: { Cookie: [cookie(started, "__Host-safaqat_google_flow="), cookie(started, "__Host-safaqat_google_return=")].join("; ") },
+  }), env, { clock: () => now, fetcher: async () => Response.json({
+    access_token: "session-token-for-route-restoration-test",
+    expires_in: 1800,
+    user: {
+      id: "97b0eefe-4f11-4fc8-85d7-a9c473ea91f0", email: "route-test@example.test",
+      email_confirmed_at: new Date(now * 1000).toISOString(), app_metadata: { provider: "google" },
+      identities: [{ provider: "google", id: "google-id" }],
+    },
+  }) });
+  const verifyCookie = async sessionCookie => {
+    const response = await handleSupabaseGoogleAuth(new Request(`${route}/browse/status`, {
+      headers: { Cookie: sessionCookie },
+    }), env, { clock: () => now, fetcher: async (url, init) => {
+      assert.equal(url, `${project}/auth/v1/user`);
+      assert.ok(init.headers.Authorization.startsWith("Bearer "));
+      return Response.json({
+        id: "97b0eefe-4f11-4fc8-85d7-a9c473ea91f0", email: "route-test@example.test",
+        email_confirmed_at: new Date(now * 1000).toISOString(), app_metadata: { provider: "google" },
+        identities: [{ provider: "google", id: "google-id" }],
+      });
+    } });
+    assert.deepEqual(await response.json(), { state: "signed_in", email: "route-test@example.test" });
+  };
+
+  const firstStart = await startBrowse();
+  const firstCallback = await issueSession(firstStart);
+  assert.equal(firstCallback.headers.get("Location"), "/marketplace/account/");
+  const sessionCookie = cookie(firstCallback, "__Host-safaqat_demo_google_session=");
+  const sessionAttributes = firstCallback.headers.getSetCookie().find(value => value.startsWith("__Host-safaqat_demo_google_session="));
+  assert.match(sessionAttributes, /Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=1800/);
+
+  // Each call models the provider rechecking after navigation, refresh, or a fresh PWA launch.
+  await verifyCookie(sessionCookie);
+  await verifyCookie(sessionCookie);
+  await verifyCookie(sessionCookie);
+
+  const signedOut = await handleSupabaseGoogleAuth(new Request(`${route}/browse/logout`, {
+    method: "POST", headers: { Origin: origin, Cookie: sessionCookie },
+  }), env, { clock: () => now, fetcher: async () => new Response(null, { status: 204 }) });
+  const clearedCookie = cookie(signedOut, "__Host-safaqat_demo_google_session=");
+  assert.equal(signedOut.status, 303);
+  assert.match(signedOut.headers.getSetCookie().find(value => value.startsWith("__Host-safaqat_demo_google_session=")), /Max-Age=0/);
+  const afterLogout = await handleSupabaseGoogleAuth(new Request(`${route}/browse/status`, {
+    headers: { Cookie: clearedCookie },
+  }), env, { clock: () => now, fetcher: async () => assert.fail("signed-out status must not call Supabase") });
+  assert.deepEqual(await afterLogout.json(), { state: "signed_out" });
+
+  const secondStart = await startBrowse();
+  const secondCallback = await issueSession(secondStart);
+  await verifyCookie(cookie(secondCallback, "__Host-safaqat_demo_google_session="));
 });
 
 test("browse callback reports a safe PKCE exchange stage code", async t => {

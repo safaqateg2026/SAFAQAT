@@ -80,6 +80,16 @@ function registrationRole(value: string | null | undefined): RegistrationRole | 
   return value && Object.hasOwn(registrationMessages.en.title, value) ? value as RegistrationRole : undefined;
 }
 
+function marketplaceReturnPath(value: string | null): string | null {
+  if (!value || value.length > 512) return null;
+  try {
+    const target = new URL(value, window.location.origin);
+    if (target.origin !== window.location.origin || target.hash || target.username || target.password ||
+        !/^\/marketplace\/(?:orders|messages|account)\/?$/.test(target.pathname)) return null;
+    return target.pathname + target.search;
+  } catch { return null; }
+}
+
 const languageKey = "safaqat-language";
 
 type GoogleStatus = {
@@ -180,6 +190,7 @@ export default function SafaqatLanding() {
   const [adultOnly, setAdultOnly] = useState(true);
   const [ownerEntry, setOwnerEntry] = useState("");
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus | "loading" | "expired">("loading");
+  const [googleReturnTo, setGoogleReturnTo] = useState("/marketplace/");
   const [googleFailure, setGoogleFailure] = useState("");
   const [embeddedAndroid, setEmbeddedAndroid] = useState(false);
   const [shareFeedback, setShareFeedback] = useState("");
@@ -208,6 +219,8 @@ export default function SafaqatLanding() {
       const params = new URLSearchParams(window.location.search);
       const role = enrollmentEnabled ? registrationRole(params.get("registration")) : undefined;
       const result = params.get("google");
+      const authIntent = params.get("auth") === "google";
+      const returnTo = marketplaceReturnPath(params.get("return_to")) ?? "/marketplace/";
       if (initial && (params.has("code") || params.has("error"))) {
         const callback = new URL("/api/auth/google/callback", window.location.origin);
         const code = params.get("code");
@@ -218,7 +231,8 @@ export default function SafaqatLanding() {
         window.location.replace(callback.href);
         return;
       }
-      if (initial && (result === "failed" || result === "signed_in")) {
+      if (initial && authIntent) setGoogleReturnTo(returnTo);
+      if (initial && (authIntent || result === "failed" || result === "signed_in")) {
         setDialog({ google: true, title: "", description: "" });
       }
       if (initial && result === "failed") {
@@ -530,12 +544,13 @@ export default function SafaqatLanding() {
           {dialog?.google && googleSignInEnabled && googleStatus !== "loading" && googleStatus !== "expired" && googleStatus.state === "signed_out" && (
             <form className="safaqat-google-consent" method="post" action="/api/auth/google/browse/start">
               {adultOnly && <label className="safaqat-google-age"><input type="checkbox" name="adult" value="1" required />{googleCopy.adult}</label>}
+              <input type="hidden" name="return_to" value={googleReturnTo} />
               <button type="submit" className="safaqat-google-submit"><span aria-hidden="true">G</span>{googleCopy.signIn}</button>
             </form>
           )}
           {dialog?.google && googleStatus !== "loading" && googleStatus !== "expired" && googleStatus.state === "signed_in" && (
             <div className="safaqat-google-session-actions">
-              <a href="/marketplace/">{googleCopy.browse}</a>
+              <a href={googleReturnTo}>{googleCopy.browse}</a>
               <form method="post" action="/api/auth/google/browse/logout">
                 <button type="submit">{googleCopy.signOut}</button>
               </form>
