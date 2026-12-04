@@ -93,6 +93,8 @@ test("native account lifecycle: confirmation, persistent session, recovery, logo
     const count = sqlite.prepare("SELECT count(*) AS count FROM subscriber_native_account").get().count;
     assert.equal(count, 1);
     assert.equal((await call("/api/auth/native/register", { method: "POST", body: form })).status, 202);
+    assert.equal((await call("/api/auth/native/register", { method: "POST", body: form })).status, 202);
+    assert.equal((await call("/api/auth/native/register", { method: "POST", body: form })).status, 429);
     assert.equal(sqlite.prepare("SELECT count(*) AS count FROM subscriber_native_account").get().count, 1);
     const confirm = await call("/api/auth/native/confirm", { method: "POST", body: { token: sent.at(-1).token } });
     assert.equal(confirm.status, 200);
