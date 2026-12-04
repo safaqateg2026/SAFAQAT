@@ -1,4 +1,5 @@
 import { scrypt as nodeScrypt } from "node:crypto";
+import { findActiveOwnerSession, OWNER_EMAIL, readOwnerSessionCookie } from "./ownerAuthentication.mjs";
 import { reserveAuthAttempt } from "./authRateLimit.mjs";
 import { readBoundedBody } from "./providers/webhookSecurity.mjs";
 import { nativeAuthEmailConfigured, sendNativeAuthEmail } from "./providers/nativeAuthEmail.mjs";
@@ -9,6 +10,7 @@ const roles = new Set(["consumer", "merchant", "supplier", "courier", "sales_rep
 const challengeSeconds = 30 * 60;
 const encoder = new TextEncoder();
 const genericRecovery = { state: "instructions_if_account_exists" };
+const demoOrigin = "https://safaqat-testing.pages.dev";
 let dummyHashPromise;
 
 function policyVersions(env) {
@@ -35,6 +37,23 @@ export function nativeAuthConfigured(env) {
 
 export function nativeRegistrationEnabled(env) {
   return nativeAuthConfigured(env) && env.NATIVE_AUTH_REGISTRATION_ENABLED === "true" && Boolean(policyVersions(env));
+}
+
+async function ownerTestRegistrationEnabled(request, env, now) {
+  if (env.APP_ORIGIN !== demoOrigin || env.NATIVE_AUTH_OWNER_TEST_ENABLED !== "true" ||
+      !nativeAuthConfigured(env) || !policyVersions(env)) return false;
+  const token = readOwnerSessionCookie(request.headers.get("Cookie"));
+  if (!token) return false;
+  try {
+    const owner = await findActiveOwnerSession(env.DB, token, now);
+    return owner?.email?.toLowerCase() === OWNER_EMAIL;
+  } catch {
+    return false;
+  }
+}
+
+async function registrationEnabledForRequest(request, env, now) {
+  return nativeRegistrationEnabled(env) || await ownerTestRegistrationEnabled(request, env, now);
 }
 
 function response(status, body, cookie) {
@@ -204,20 +223,20 @@ export async function handleNativeAuthentication(request, env, {
   const path = url.pathname;
   if (url.search) return response(404, { error: "not_found" });
   if (path !== "/api/auth/native/config" && !nativeAuthConfigured(env)) return response(503, { error: "native_auth_unavailable" });
+  const now = clock();
+  if (!Number.isSafeInteger(now) || now < 0) return response(503, { error: "native_auth_unavailable" });
 
   if (path === "/api/auth/native/config") {
     if (request.method !== "GET" || url.search) return response(405, { error: "method_not_allowed" });
     const versions = policyVersions(env);
-    return response(200, { enabled: nativeAuthConfigured(env), registrationEnabled: nativeRegistrationEnabled(env),
+    return response(200, { enabled: nativeAuthConfigured(env), registrationEnabled: await registrationEnabledForRequest(request, env, now),
       ...(versions && { policyVersions: versions }) });
   }
 
-  const now = clock();
-  if (!Number.isSafeInteger(now) || now < 0) return response(503, { error: "native_auth_unavailable" });
   if (path === "/api/auth/native/register") {
     if (request.method !== "POST") return response(405, { error: "method_not_allowed" });
     if (!safeOrigin(request, env)) return response(403, { error: "origin_required" });
-    if (!nativeRegistrationEnabled(env)) return response(503, { error: "registration_unavailable" });
+    if (!await registrationEnabledForRequest(request, env, now)) return response(503, { error: "registration_unavailable" });
     let stage = "parse_request";
     try {
     const input = await readBody(request);

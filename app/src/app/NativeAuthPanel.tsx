@@ -23,9 +23,8 @@ const messages = {
     recoverNotice: "إذا كان البريد مرتبطًا بحساب، ستصلك تعليمات الاستعادة أو إعداد كلمة المرور.",
     loginError: "تعذر تسجيل الدخول بهذه البيانات.", genericError: "تعذر إكمال الطلب الآن. حاول لاحقًا.",
     mismatch: "كلمتا المرور غير متطابقتين.", passwordRule: "استخدم ٨ أحرف على الأقل.",
-    policy: "أوافق على شروط الاستخدام وأقر بأنني أتممت ١٨ عامًا، وأؤكد الاطلاع على إشعار الخصوصية.",
     demoDraft: "نسخة DEMO: السياسات المعروضة مسودات للمراجعة؛ استخدم بيانات اختبار فقط.",
-    unavailable: "التسجيل غير متاح حاليًا.", privacy: "إشعار الخصوصية (مسودة)", terms: "شروط الاستخدام (مسودة)",
+    unavailable: "التسجيل غير متاح حاليًا.",
   },
   en: {
     name: "Full name", email: "Email address", password: "Password", confirm: "Confirm password",
@@ -35,9 +34,8 @@ const messages = {
     recoverNotice: "If an account is associated with this address, recovery or password setup instructions will be sent.",
     loginError: "Those credentials could not be verified.", genericError: "The request could not be completed. Please try again later.",
     mismatch: "The passwords do not match.", passwordRule: "Use at least 8 characters.",
-    policy: "I accept the Terms, confirm I am at least 18, and acknowledge the Privacy Notice.",
     demoDraft: "DEMO only: the linked policies are review drafts. Use test data only.",
-    unavailable: "Registration is currently unavailable.", privacy: "Privacy Notice (draft)", terms: "Terms of Use (draft)",
+    unavailable: "Registration is currently unavailable.",
   },
 } as const;
 
@@ -98,13 +96,15 @@ export default function NativeAuthPanel({ language, role, mode, returnTo, notice
       if (password !== confirmPassword) { setStatus(copy.mismatch); return; }
       if ([...password].length < 8) { setStatus(copy.passwordRule); return; }
       if (!registrationEnabled || !role || !versions) { setStatus(copy.unavailable); return; }
+      const acceptedPolicies = values.get("policyAcceptance") === "on";
       const response = await fetch("/api/auth/native/register", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fullName: String(values.get("fullName") ?? ""), email, password, confirmPassword, role: selectedRole,
-          termsAccepted: values.get("policyAcceptance") === "on",
-          privacyAcknowledged: values.get("policyAcceptance") === "on",
-          ageEligible: values.get("policyAcceptance") === "on",
+          termsAccepted: acceptedPolicies,
+          privacyAcknowledged: acceptedPolicies,
+          // Adult eligibility remains enforced server-side and by the age clause in the accepted Terms.
+          ageEligible: acceptedPolicies,
           termsVersion: versions.terms, privacyVersion: versions.privacy,
         }),
       });
@@ -129,7 +129,7 @@ export default function NativeAuthPanel({ language, role, mode, returnTo, notice
       {view !== "recovery" && <label>{copy.password}<input name="password" type="password" autoComplete={view === "login" ? "current-password" : "new-password"} minLength={8} maxLength={128} required /></label>}
       {view === "register" && <label>{copy.confirm}<input name="confirmPassword" type="password" autoComplete="new-password" minLength={8} maxLength={128} required /></label>}
       {view === "register" && <label className="safaqat-native-auth-policy"><input name="policyAcceptance" type="checkbox" required />
-        <span>{copy.policy}<br /><a href="/policy-review/terms.html" target="_blank" rel="noopener noreferrer">{copy.terms}</a> · <a href="/policy-review/privacy.html" target="_blank" rel="noopener noreferrer">{copy.privacy}</a></span>
+        <span>{ar ? "أوافق على " : "I agree to the "}<a href="/policy-review/terms.html" target="_blank" rel="noopener noreferrer">{ar ? "شروط الاستخدام" : "Terms of Use"}</a>{ar ? " وال" : " and "}<a href="/policy-review/privacy.html" target="_blank" rel="noopener noreferrer">{ar ? "خصوصية" : "Privacy Policy"}</a></span>
       </label>}
       <button type="submit" className="safaqat-native-auth-submit" disabled={busy || (view === "register" && !registrationEnabled)}>
         {busy ? copy.wait : view === "register" ? copy.subscribe : view === "login" ? copy.signIn : copy.sendReset}
