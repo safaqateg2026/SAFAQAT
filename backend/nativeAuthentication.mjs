@@ -1,3 +1,4 @@
+import { scrypt as nodeScrypt } from "node:crypto";
 import { reserveAuthAttempt } from "./authRateLimit.mjs";
 import { readBoundedBody } from "./providers/webhookSecurity.mjs";
 import { nativeAuthEmailConfigured, sendNativeAuthEmail } from "./providers/nativeAuthEmail.mjs";
@@ -91,23 +92,29 @@ function validPassword(value) {
   return typeof value === "string" && [...value].length >= 8 && [...value].length <= 128 && !/[\u0000\u007f]/.test(value);
 }
 
+function scryptKey(password, salt) {
+  return new Promise((resolve, reject) => {
+    nodeScrypt(password, salt, 32, { N: 32_768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (error, key) => {
+      if (error) reject(error);
+      else resolve(new Uint8Array(key));
+    });
+  });
+}
+
 async function passwordHash(password) {
   if (!validPassword(password)) throw new TypeError("invalid password");
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 600_000 }, key, 256));
   const hex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
-  return `pbkdf2-sha256$600000$${hex(salt)}$${hex(bits)}`;
+  return `scrypt$32768$8$1$${hex(salt)}$${hex(await scryptKey(password, salt))}`;
 }
 
 async function verifyPassword(password, storedHash) {
   if (!validPassword(password) || typeof storedHash !== "string") return false;
-  const match = /^pbkdf2-sha256\$(\d{6})\$([a-f0-9]{32})\$([a-f0-9]{64})$/.exec(storedHash);
-  if (!match || Number(match[1]) !== 600_000) return false;
-  const salt = Uint8Array.from(match[2].match(/../g), byte => Number.parseInt(byte, 16));
-  const expected = Uint8Array.from(match[3].match(/../g), byte => Number.parseInt(byte, 16));
-  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const actual = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 600_000 }, key, 256));
+  const match = /^scrypt\$32768\$8\$1\$([a-f0-9]{32})\$([a-f0-9]{64})$/.exec(storedHash);
+  if (!match) return false;
+  const salt = Uint8Array.from(match[1].match(/../g), byte => Number.parseInt(byte, 16));
+  const expected = Uint8Array.from(match[2].match(/../g), byte => Number.parseInt(byte, 16));
+  const actual = await scryptKey(password, salt);
   let difference = 0;
   for (let index = 0; index < expected.length; index += 1) difference |= expected[index] ^ actual[index];
   return difference === 0;
