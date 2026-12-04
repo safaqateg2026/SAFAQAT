@@ -12,7 +12,6 @@ export default function NativeAuthPage({ action }: { action?: "confirm" | "reset
   const [role, setRole] = useState<NativeRole>();
   const [mode, setMode] = useState<NativeAuthMode>("register");
   const [returnTo, setReturnTo] = useState("/marketplace/");
-  const [token, setToken] = useState("");
   const [purpose, setPurpose] = useState("");
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
@@ -35,28 +34,52 @@ export default function NativeAuthPage({ action }: { action?: "confirm" | "reset
     if (candidate && /^\/marketplace\/(?:account|orders|messages)\/?$/.test(candidate)) {
       setReturnTo(candidate);
     }
-    const rawToken = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
-    if (!/^[a-f0-9]{64}$/.test(rawToken)) return;
-    setToken(rawToken);
-    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
-    if (!action) return;
-    void (async () => {
-      if (action === "confirm") {
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const accessToken = fragment.get("access_token") ?? "";
+    const refreshToken = fragment.get("refresh_token") ?? "";
+    if (accessToken && refreshToken && action) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      const flowType = fragment.get("type");
+      if ((action === "confirm" && ["signup", "email"].includes(flowType ?? "")) ||
+          (action === "reset" && flowType === "recovery")) {
         setWorking(true);
-        const response = await fetch("/api/auth/native/confirm", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: rawToken }) }).catch(() => null);
-        setMessage(response?.ok ? (language === "ar" ? "تم تأكيد البريد وتفعيل الحساب. يمكنك تسجيل الدخول." : "Email confirmed. Your account is active; you can sign in.") : (language === "ar" ? "الرابط غير صالح أو انتهت صلاحيته." : "This link is invalid or has expired."));
-        setWorking(false);
-      } else {
-        const response = await fetch("/api/auth/native/challenge", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: rawToken }) }).catch(() => null);
-        if (response?.ok) {
-          const result = await response.json();
-          setPurpose(result.purpose);
-          if (action === "delete" && result.purpose === "delete_account") setMessage(language === "ar" ? "راجع تأكيد حذف الحساب أدناه." : "Review the account deletion confirmation below.");
-          else if (action === "reset" && ["password_reset", "migration"].includes(result.purpose)) setMessage(language === "ar" ? "أنشئ كلمة مرور جديدة." : "Choose a new password.");
-          else setMessage(language === "ar" ? "هذا الرابط لا يطابق العملية." : "This link is for a different action.");
-        } else setMessage(language === "ar" ? "الرابط غير صالح أو انتهت صلاحيته." : "This link is invalid or has expired.");
+        void fetch("/api/auth/supabase/session", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ access_token: accessToken, refresh_token: refreshToken }) })
+          .then(response => {
+            if (!response.ok) throw new Error("confirmation_failed");
+            if (action === "reset") {
+              setPurpose("password_reset");
+              setMessage(language === "ar" ? "أنشئ كلمة مرور جديدة." : "Choose a new password.");
+            } else setMessage(language === "ar" ? "تم تأكيد البريد وتفعيل الحساب. يمكنك تسجيل الدخول." : "Email confirmed. Your account is active; you can sign in.");
+          })
+          .catch(() => setMessage(language === "ar" ? "تعذر إكمال التأكيد." : "Confirmation could not be completed."))
+          .finally(() => setWorking(false));
+      } else setMessage(language === "ar" ? "هذا الرابط غير صالح أو انتهت صلاحيته." : "This link is invalid or has expired.");
+      return;
+    }
+    const paramsToken = new URLSearchParams(window.location.search);
+    const tokenHash = paramsToken.get("token_hash") ?? "";
+    const flowType = paramsToken.get("type") ?? "";
+    if (tokenHash && action) {
+      window.history.replaceState(window.history.state, "", window.location.pathname);
+      if (!((action === "confirm" && ["signup", "email"].includes(flowType)) ||
+          (action === "reset" && flowType === "recovery"))) {
+        setMessage(language === "ar" ? "هذا الرابط غير صالح أو انتهت صلاحيته." : "This link is invalid or has expired.");
+        return;
       }
-    })();
+      setWorking(true);
+      void fetch("/api/auth/supabase/verify", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token_hash: tokenHash, type: flowType }) })
+        .then(async response => {
+          if (!response.ok) throw new Error("verification_failed");
+          if (flowType === "recovery" && action === "reset") {
+            setPurpose("password_reset");
+            setMessage(language === "ar" ? "أنشئ كلمة مرور جديدة." : "Choose a new password.");
+          } else setMessage(language === "ar" ? "تم تأكيد البريد وتفعيل الحساب. يمكنك تسجيل الدخول." : "Email confirmed. Your account is active; you can sign in.");
+        })
+        .catch(() => setMessage(language === "ar" ? "الرابط غير صالح أو انتهت صلاحيته." : "The link is invalid or has expired."))
+        .finally(() => setWorking(false));
+      return;
+    }
+    if (action && (fragment.has("error") || paramsToken.has("error"))) setMessage(language === "ar" ? "الرابط غير صالح أو انتهت صلاحيته." : "The link is invalid or has expired.");
   // The fragment is intentionally read once, then removed from browser history.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [action]);
@@ -67,12 +90,9 @@ export default function NativeAuthPage({ action }: { action?: "confirm" | "reset
     setWorking(true);
     const values = new FormData(event.currentTarget);
     const deleting = action === "delete";
-    const response = await fetch(deleting ? "/api/auth/native/delete/confirm" : "/api/auth/native/reset", {
+    const response = await fetch(deleting ? "/api/auth/supabase/delete" : "/api/auth/supabase/reset", {
       method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(deleting ? { token } : {
-        token, password: values.get("password"), confirmPassword: values.get("confirmPassword"),
-        termsAccepted: values.get("policy") === "on", privacyAcknowledged: values.get("policy") === "on", ageEligible: values.get("policy") === "on",
-      }),
+      body: JSON.stringify(deleting ? {} : { password: values.get("password"), confirmPassword: values.get("confirmPassword") }),
     }).catch(() => null);
     if (response?.ok) {
       const result = await response.json();
@@ -89,10 +109,9 @@ export default function NativeAuthPage({ action }: { action?: "confirm" | "reset
     {action === undefined ? <NativeAuthPanel key={mode} language={language} role={role} mode={mode} returnTo={returnTo} /> : <section className="safaqat-native-auth safaqat-native-action">
       <h1>{action === "confirm" ? (ar ? "تأكيد البريد الإلكتروني" : "Confirm your email") : action === "reset" ? (ar ? "تحديث كلمة المرور" : "Update password") : (ar ? "حذف الحساب" : "Delete account")}</h1>
       <p aria-live="polite" role="status">{working ? (ar ? "جارٍ التحقق…" : "Checking…") : message}</p>
-      {(action === "reset" && ["password_reset", "migration"].includes(purpose)) && <form className="safaqat-native-auth-form" onSubmit={event => void submitAction(event)}>
+      {(action === "reset" && purpose === "password_reset") && <form className="safaqat-native-auth-form" onSubmit={event => void submitAction(event)}>
         <label>{ar ? "كلمة المرور الجديدة" : "New password"}<input name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required /></label>
         <label>{ar ? "تأكيد كلمة المرور" : "Confirm password"}<input name="confirmPassword" type="password" autoComplete="new-password" minLength={8} maxLength={128} required /></label>
-        {purpose === "migration" && <label className="safaqat-native-auth-policy"><input type="checkbox" name="policy" required /><span>{ar ? "أوافق على الشروط وأقر بأني ١٨ عامًا أو أكثر وأقر بالاطلاع على إشعار الخصوصية." : "I accept the Terms, confirm I am 18 or older, and acknowledge the Privacy Notice."}</span></label>}
         <button className="safaqat-native-auth-submit" disabled={working}>{ar ? "حفظ كلمة المرور" : "Save password"}</button>
       </form>}
       {action === "delete" && purpose === "delete_account" && <form className="safaqat-native-auth-form" onSubmit={event => void submitAction(event)}><p>{ar ? "سيُحذف حساب الدخول المستقل. إن كانت له عضوية سوق قائمة، فستُعطّل بيانات الدخول وتبقى سجلات العضوية للمراجعة والاحتفاظ القانوني." : "The independent login account will be deleted. If it is linked to an existing marketplace membership, sign-in will be disabled and membership records will remain subject to retention review."}</p><button className="safaqat-native-auth-submit" disabled={working}>{ar ? "تأكيد الحذف" : "Confirm deletion"}</button></form>}

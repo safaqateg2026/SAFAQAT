@@ -7,7 +7,7 @@ export type NativeRole = "consumer" | "merchant" | "supplier" | "courier" | "sal
 export type NativeAuthMode = "register" | "login";
 
 type Props = { language: Language; role?: NativeRole; mode: NativeAuthMode; returnTo?: string; notice?: string };
-type Versions = { terms: string; privacy: string };
+type PolicyVersions = { terms: string; privacy: string };
 
 const roleNames = {
   ar: { consumer: "مشتري", merchant: "تاجر", supplier: "مورد", courier: "مندوب توصيل", sales_representative: "مندوب مبيعات شركات", factory: "مصنع" },
@@ -16,10 +16,9 @@ const roleNames = {
 
 const messages = {
   ar: {
-    name: "اسم الشهرة", email: "عنوان Gmail", password: "كلمة مرور SAFAQAT", confirm: "تأكيد كلمة المرور",
+    name: "اسم الشهرة", email: "البريد الإلكتروني", password: "كلمة مرور SAFAQAT", confirm: "تأكيد كلمة المرور",
     passwordPurpose: "كلمة المرور هذه لحساب SAFAQAT فقط. لا تُدخل كلمة مرور Gmail.",
-    gmailHint: "استخدم عنوان Gmail الخاص بك.",
-    gmailOnly: "استخدم عنوانًا ينتهي بـ @gmail.com.",
+    gmailHint: "استخدم بريدًا إلكترونيًا يمكنك الوصول إليه لتأكيد الحساب.",
     subscribe: "إنشاء الحساب", signIn: "تسجيل الدخول", register: "إنشاء حساب", switchLogin: "لديك حساب؟ تسجيل الدخول",
     switchRegister: "إنشاء حساب جديد", forgot: "نسيت كلمة المرور؟", sendReset: "إرسال رابط الاستعادة", wait: "جارٍ الإرسال…",
     confirmNotice: "إذا أمكن إنشاء الحساب، ستصلك رسالة تأكيد على البريد المدخل. افتح الرابط لإكمال التفعيل.",
@@ -30,10 +29,9 @@ const messages = {
     unavailable: "التسجيل غير متاح حاليًا.",
   },
   en: {
-    name: "Nickname", email: "Gmail address", password: "SAFAQAT password", confirm: "Confirm password",
+    name: "Nickname", email: "Email address", password: "SAFAQAT password", confirm: "Confirm password",
     passwordPurpose: "This password is for SAFAQAT only. Never enter your Gmail password.",
-    gmailHint: "Use your Gmail address.",
-    gmailOnly: "Use an address ending in @gmail.com.",
+    gmailHint: "Use an email address you can access to confirm your account.",
     subscribe: "Subscribe", signIn: "Sign in", register: "Create account", switchLogin: "Already have an account? Sign in",
     switchRegister: "Create a new account", forgot: "Forgot your password?", sendReset: "Send recovery link", wait: "Sending…",
     confirmNotice: "If the account can be created, a confirmation email will be sent to that address. Open its link to activate the account.",
@@ -54,20 +52,20 @@ export default function NativeAuthPanel({ language, role, mode, returnTo, notice
   const ar = language === "ar";
   const copy = messages[language];
   const [view, setView] = useState<"register" | "login" | "recovery">(mode);
-  const [versions, setVersions] = useState<Versions | null>(null);
   const [registrationEnabled, setRegistrationEnabled] = useState(false);
+  const [policyVersions, setPolicyVersions] = useState<PolicyVersions | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(notice ?? "");
   const [selectedRole, setSelectedRole] = useState<NativeRole>(role ?? "consumer");
 
   useEffect(() => {
     let active = true;
-    void fetch("/api/auth/native/config", { cache: "no-store", credentials: "same-origin" })
+    void fetch("/api/auth/supabase/config", { cache: "no-store", credentials: "same-origin" })
       .then(async response => response.ok ? response.json() : null)
       .then(value => {
         if (!active || !value) return;
-        setVersions(value.policyVersions ?? null);
         setRegistrationEnabled(value.registrationEnabled === true);
+        setPolicyVersions(value.policyVersions ?? null);
       }).catch(() => { if (active) setRegistrationEnabled(false); });
     return () => { active = false; };
   }, []);
@@ -81,7 +79,7 @@ export default function NativeAuthPanel({ language, role, mode, returnTo, notice
     setStatus("");
     try {
       if (view === "recovery") {
-        const response = await fetch("/api/auth/native/recovery", {
+        const response = await fetch("/api/auth/supabase/recovery", {
           method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }),
         });
         if (response.ok) setStatus(copy.recoverNotice);
@@ -89,7 +87,7 @@ export default function NativeAuthPanel({ language, role, mode, returnTo, notice
         return;
       }
       if (view === "login") {
-        const response = await fetch("/api/auth/native/login", {
+        const response = await fetch("/api/auth/supabase/login", {
           method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email, password: String(values.get("password") ?? "") }),
         });
@@ -97,22 +95,20 @@ export default function NativeAuthPanel({ language, role, mode, returnTo, notice
         window.location.assign(safeReturnTo(returnTo));
         return;
       }
-      if (view === "register" && !email.toLowerCase().endsWith("@gmail.com")) { setStatus(copy.gmailOnly); return; }
       const password = String(values.get("password") ?? "");
       const confirmPassword = String(values.get("confirmPassword") ?? "");
       if (password !== confirmPassword) { setStatus(copy.mismatch); return; }
       if ([...password].length < 8) { setStatus(copy.passwordRule); return; }
-      if (!registrationEnabled || !versions) { setStatus(copy.unavailable); return; }
+      if (!registrationEnabled || !policyVersions) { setStatus(copy.unavailable); return; }
       const acceptedPolicies = values.get("policyAcceptance") === "on";
-      const response = await fetch("/api/auth/native/register", {
+      const response = await fetch("/api/auth/supabase/register", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           nickname: String(values.get("nickname") ?? ""), email, password, confirmPassword, role: selectedRole,
           termsAccepted: acceptedPolicies,
-          privacyAcknowledged: acceptedPolicies,
-          // Adult eligibility remains enforced server-side and by the age clause in the accepted Terms.
+          // The 18+ eligibility clause is contained in the accepted Terms; no separate age prompt or DOB is collected.
           ageEligible: acceptedPolicies,
-          termsVersion: versions.terms, privacyVersion: versions.privacy,
+          termsVersion: policyVersions.terms, privacyVersion: policyVersions.privacy,
         }),
       });
       if (response.status === 202) setStatus(copy.confirmNotice);

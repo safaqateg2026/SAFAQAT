@@ -56,6 +56,8 @@ Use synthetic data for development and testing.
 
 ## Authentication and verification
 
+**Current subscriber sign-in decision (2026-12-05):** this dossier's Google-authentication foundation below is historical and superseded for the active DEMO sign-in path. Supabase Email/Password is now the subscriber credential authority; Cloudflare Worker issues secure same-origin sessions; D1 retains marketplace records and roles. See [`../SUPABASE_EMAIL_PASSWORD_AUTH.md`](../SUPABASE_EMAIL_PASSWORD_AUTH.md). Owner/admin MFA remains separate.
+
 Phone verification requires a trusted server-side receipt.
 Google and email verification require configured providers.
 Identity extraction and liveness require trusted results.

@@ -2,14 +2,15 @@
 
 ## Contact verification - 2026-11-26
 
+**Historical registration gate:** the provider/security-validation restriction below was a pre-launch decision and is superseded for DEMO subscriber account creation by the approved Supabase Email/Password migration. It remains a production legal/privacy release consideration only where applicable. Owner/admin MFA remains separate and unchanged.
+
 - Phone verification is mandatory for all four account roles.
 - Gmail and email are optional for all four roles.
 - Explain email as additional security and easier account recovery.
 - Allow email to be added later through account settings.
 - Preserve approved identity verification requirements.
 - Never simulate successful verification.
-- Public registration remains disabled until database constraints,
-  provider integration and security validation are complete.
+- Public subscriber registration uses Supabase Email/Password in DEMO; it does not require owner approval, invitation or allowlist. Release remains environment-scoped and subject to current-phase legal/security requirements.
 - Preserve approved landing artwork and Arabic RTL design.
 - Smart assistant implementation is deferred.
 

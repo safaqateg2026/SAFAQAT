@@ -96,19 +96,27 @@ test("unknown endpoints are rejected", async () => {
   assert.equal(response.status, 404);
 });
 
-test("native account auth is configured independently and legacy OAuth routes are retired", async () => {
+test("Supabase Email/Password is the active subscriber provider and legacy auth routes are retired", async () => {
   const configured = {
     ...env,
-    DB: {}, NATIVE_AUTH_ENABLED: "true", NATIVE_AUTH_REGISTRATION_ENABLED: "false",
-    NATIVE_AUTH_POLICY_VERSIONS: JSON.stringify({ terms: "terms-v1", privacy: "privacy-v1" }),
-    AUTH_HMAC_SECRET: "a".repeat(64), PHONE_EMAIL_CODE_HMAC_SECRET: "b".repeat(64), GMAIL_APP_PASSWORD: "x".repeat(20),
+    APP_ORIGIN: "https://safaqat-testing.pages.dev",
+    DB: {}, SUPABASE_EMAIL_AUTH_ENABLED: "true", SUPABASE_EMAIL_REGISTRATION_ENABLED: "true",
+    SUPABASE_URL: "https://yeahyeyvzohofocpberr.supabase.co",
+    SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_12345678901234567890", AUTH_HMAC_SECRET: "a".repeat(64),
+    SUPABASE_EMAIL_POLICY_VERSIONS: JSON.stringify({ terms: "terms-v1", privacy: "privacy-v1" }),
     DELIVERY_ENABLED: "false",
   };
-  const response = await worker.fetch(request("/api/auth/native/config"), configured);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ external: { email: true }, disable_signup: false, mailer_autoconfirm: false });
+  let response;
+  try {
+    response = await worker.fetch(new Request("https://safaqat-testing.pages.dev/api/auth/supabase/config"), configured);
+  } finally { globalThis.fetch = originalFetch; }
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
-    enabled: true, registrationEnabled: false,
+    enabled: true, registrationEnabled: true,
     policyVersions: { terms: "terms-v1", privacy: "privacy-v1" },
   });
-  assert.equal((await worker.fetch(request("/api/auth/google/status"), configured)).status, 404);
+  assert.equal((await worker.fetch(new Request("https://safaqat-testing.pages.dev/api/auth/native/config"), configured)).status, 404);
+  assert.equal((await worker.fetch(new Request("https://safaqat-testing.pages.dev/api/auth/google/status"), configured)).status, 404);
 });

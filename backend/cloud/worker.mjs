@@ -1,24 +1,11 @@
 import { createAccountApi } from "../accountApi.mjs";
 import { createDeliveryApi } from "../deliveryApi.mjs";
-import { handleNativeAuthentication } from "../nativeAuthentication.mjs";
+import { handleSupabaseEmailPasswordAuth, resolveSupabaseActor } from "../supabaseEmailPasswordAuth.mjs";
 import { handleGmailSmtpOwnerTest } from "../gmailSmtpOwnerTest.mjs";
 import { handleOwnerAuthentication } from "../ownerAuthentication.mjs";
 import { handleOwnerAdministration } from "../ownerAdministrationApi.mjs";
 
-import { expireNativeAuthArtifacts, expireTemporaryOtpRecords } from "../registrationRetention.mjs";
-
-let lastNativeAuthRetentionCheck = 0;
-const nativeAuthRetentionCheckSeconds = 3600;
-
-function queueNativeAuthRetention(context, env) {
-  if (env.NATIVE_AUTH_RETENTION_ENABLED !== "true" || typeof context?.waitUntil !== "function" || !env.DB) return;
-  const now = Math.floor(Date.now() / 1000);
-  if (now - lastNativeAuthRetentionCheck < nativeAuthRetentionCheckSeconds) return;
-  lastNativeAuthRetentionCheck = now;
-  context.waitUntil(expireNativeAuthArtifacts(env.DB, now).catch(error => {
-    console.error("safaqat_native_auth_retention_failed", { kind: error instanceof Error ? error.name : "unknown" });
-  }));
-}
+import { expireTemporaryOtpRecords } from "../registrationRetention.mjs";
 
 function json(status, body) {
   return Response.json(body, {
@@ -56,10 +43,12 @@ export default {
       }
 
       if (url.pathname.startsWith("/api/auth/native/")) {
-        queueNativeAuthRetention(context, env);
-        return await handleNativeAuthentication(request, env);
+        return json(404, { error: "not_found" });
       }
-      if (url.pathname.startsWith("/api/auth/google/") || url.pathname.startsWith("/api/auth/supabase/") ||
+      if (url.pathname.startsWith("/api/auth/supabase/")) {
+        return await handleSupabaseEmailPasswordAuth(request, env);
+      }
+      if (url.pathname.startsWith("/api/auth/google/") ||
           url.pathname.startsWith("/api/auth/firebase/") || url.pathname.startsWith("/api/auth/email/registration/") ||
           url.pathname.startsWith("/api/registration/") || url.pathname === "/api/webhooks/whatsapp") return json(404, { error: "not_found" });
 
@@ -120,6 +109,7 @@ export default {
         privateBucket: env.PRIVATE_BUCKET,
         membershipEnabled: env.APP_ORIGIN === "https://safaqat-testing.pages.dev" && env.MEMBERSHIP_READ_ENABLED === "true",
         origin: env.APP_ORIGIN,
+        resolveActor: request => resolveSupabaseActor(request, env),
         clock: () => Math.floor(Date.now() / 1000)
       });
 

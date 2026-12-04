@@ -22,7 +22,7 @@ function pageNumber(params, key, fallback, maximum) {
 
 // This handler has no deployment entry point. Supply a trusted, configured
 // origin and invoice visibility policy when wiring an isolated environment.
-export function createAccountApi({ database, privateBucket, origin, clock, invoiceVisibleFrom, membershipEnabled = false }) {
+export function createAccountApi({ database, privateBucket, origin, clock, invoiceVisibleFrom, membershipEnabled = false, resolveActor }) {
   const allowedOrigin = new URL(origin);
   if (allowedOrigin.protocol !== "https:" || origin !== allowedOrigin.origin) {
     throw new TypeError("account API requires a canonical HTTPS origin");
@@ -47,11 +47,11 @@ export function createAccountApi({ database, privateBucket, origin, clock, invoi
 
     const token = readNativeSessionCookie(request.headers.get("Cookie"));
     const now = clock();
-    const actor = await findNativeSession(database, token, now);
+    const actor = resolveActor ? await resolveActor(request) : await findNativeSession(database, token, now);
     if (!actor) return json(401, { error: "authentication_required" });
 
     if (logout) {
-      await revokeNativeSession(database, token, now);
+      if (!resolveActor) await revokeNativeSession(database, token, now);
       return new Response(null, { status: 204, headers: {
         "Cache-Control": "private, no-store", "Set-Cookie": clearNativeSessionCookie(),
       } });
@@ -73,7 +73,7 @@ export function createAccountApi({ database, privateBucket, origin, clock, invoi
     if (!member) return notFound();
     if (document) {
       if (!privateBucket) return notFound();
-      return (await readOwnArchiveDocument(database, privateBucket, { token, documentId: document[1], clock })) ?? notFound();
+      return (await readOwnArchiveDocument(database, privateBucket, { token, actor, documentId: document[1], clock })) ?? notFound();
     }
 
     const visibleFrom = invoiceVisibleFrom?.(now);

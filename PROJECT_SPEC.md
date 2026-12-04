@@ -9,8 +9,9 @@ This document records approved requirements for the Egyptian wholesale B2B marke
 - Use development → staging → production separation, with separate secrets and data. Never test payment or orders on production data.
 - Target: mobile-first installable PWA, Arabic RTL, available nationwide Egypt; all merchandise sectors/categories supported.
 - Hosting: Cloudflare is preferred per latest agreement; do not introduce Vercel or other providers without explicit approval. Verify actual hosting account/project configuration before deploying.
-- Proposed stack: TypeScript, Next.js (only if Cloudflare adapter/build compatibility is validated), Tailwind CSS, PostgreSQL/Supabase with row-level security. Lock versions and test deployment builds; do not assume this stack has been deployed.
-- No publication, environment mutation, secret handling, or GitHub edits without owner approval. Existing ChatGPT GitHub integration read works but write API returned 403. Do not claim deployment or commits until verified.
+- Current subscriber auth: Supabase Auth Email/Password is the approved credential authority; Cloudflare Worker provides same-origin validation and secure session cookies. D1 remains authoritative for marketplace account records and role permissions. Owner/admin authentication remains separate and retains MFA. See [`docs/SUPABASE_EMAIL_PASSWORD_AUTH.md`](docs/SUPABASE_EMAIL_PASSWORD_AUTH.md) for the active flow and provider configuration.
+- Cloudflare Pages and Workers host the application/API; D1 and R2 remain the existing marketplace data/storage services. Confirm deployment/build compatibility against the Pages export before release.
+- Do not publish, change environments, handle secrets, or edit GitHub without owner approval. Do not claim a provider setting, delivery, deployment or commit until verified against the actual service.
 
 ## Approved visual design
 - Reference asset: `design/approved-home-reference.png` (portrait 1024 × 1536). Preserve the approved visual language, sharpness, colors and glow, with accessible readable typography and responsive layout.

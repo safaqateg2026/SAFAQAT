@@ -4,10 +4,10 @@ import { findNativeSession } from "./nativeSessions.mjs";
 // Use only a private R2 binding. No URL or object key is returned to the
 // browser. The route should return a generic 404 for every null result.
 export async function readOwnArchiveDocument(database, privateBucket, {
-  token, documentId, clock,
+  token, actor: authenticatedActor, documentId, clock,
 }) {
   if (!privateBucket || typeof documentId !== "string" || !documentId || documentId.length > 128) return null;
-  const account = await findNativeSession(database, token, clock());
+  const account = authenticatedActor ?? await findNativeSession(database, token, clock());
   if (!account || account.memberState !== "active" || !account.subscriberId ||
       !/^[a-z0-9_-]{1,128}$/i.test(account.subscriberId)) return null;
 
@@ -20,7 +20,13 @@ export async function readOwnArchiveDocument(database, privateBucket, {
 
   const now = clock();
   try {
-    const access = await database.prepare(`
+    const access = authenticatedActor ? await database.prepare(`
+      INSERT INTO subscriber_audit_event (id, subscriber_id, actor_type, actor_id, event_type, occurred_at)
+      SELECT ?1, account.id, 'subscriber', account.id, 'document_accessed', ?3
+      FROM subscriber AS account JOIN subscriber_archive_document AS document ON document.subscriber_id = account.id
+      WHERE account.id = ?2 AND account.state = 'active' AND document.id = ?4 AND document.object_key = ?5
+      RETURNING id
+    `).bind(crypto.randomUUID(), account.subscriberId, now, documentId, document.objectKey).first() : await database.prepare(`
       INSERT INTO subscriber_audit_event (id, subscriber_id, actor_type, actor_id, event_type, occurred_at)
       SELECT ?1, account.id, 'subscriber', account.id, 'document_accessed', ?3
       FROM subscriber AS account

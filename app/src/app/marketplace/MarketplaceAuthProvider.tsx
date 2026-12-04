@@ -19,8 +19,8 @@ export function MarketplaceAuthProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     try {
       const [configResponse, statusResponse] = await Promise.all([
-        fetch("/api/auth/native/config", { cache: "no-store", credentials: "same-origin", signal: controller.signal }),
-        fetch("/api/auth/native/status", { cache: "no-store", credentials: "same-origin", signal: controller.signal }),
+        fetch("/api/auth/supabase/config", { cache: "no-store", credentials: "same-origin", signal: controller.signal }),
+        fetch("/api/auth/supabase/status", { cache: "no-store", credentials: "same-origin", signal: controller.signal }),
       ]);
       if (!configResponse.ok || !statusResponse.ok) {
         setSession({ state: "unavailable", nativeEnabled: false, registrationEnabled: false });

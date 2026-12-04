@@ -1,5 +1,7 @@
 # SAFAQAT account policy review — owner/legal decisions
 
+> **Authentication architecture superseded:** the original review below described Google-only Supabase Auth and native D1 draft controls. The owner has since approved DEMO Supabase Email/Password. For the active technical design and provider data map, see [Supabase Email/Password authentication](../SUPABASE_EMAIL_PASSWORD_AUTH.md). Historical Google/phone flow notes below are retained as review history and must not be treated as the current sign-in implementation.
+
 **Status:** review drafts only; not public, not approved, and not a record of user consent. Prepared 4 December 2026 for the DEMO account-only release. No production resources or public policy routes were changed.
 
 ## Drafts, versions and publication routes

@@ -14,7 +14,7 @@ export default function NativeAccountActions({ language }: { language: Language 
   async function signOut() {
     setBusy(true);
     try {
-      const response = await fetch("/api/auth/native/logout", {
+      const response = await fetch("/api/auth/supabase/logout", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}",
       });
       if (response.ok) router.push("/");
@@ -27,11 +27,11 @@ export default function NativeAccountActions({ language }: { language: Language 
   async function requestDeletion() {
     setBusy(true);
     try {
-      const response = await fetch("/api/auth/native/delete/request", {
+      const response = await fetch("/api/auth/supabase/delete", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}",
       });
-      setMessage(response.ok
-        ? (ar ? "إذا كان الحساب مؤهلًا، ستصلك رسالة لتأكيد طلب الحذف. لن يحدث الحذف قبل فتح الرابط." : "If the account can be deleted, a confirmation link will be emailed. Nothing is deleted until you open it.")
+      setMessage(response.status === 503
+        ? (ar ? "طلب حذف الحساب غير متاح حاليًا." : "Account deletion is not available yet.")
         : (ar ? "تعذر بدء طلب الحذف. أعد المحاولة." : "Could not start the deletion request. Please try again."));
       setConfirming(false);
     } catch {
