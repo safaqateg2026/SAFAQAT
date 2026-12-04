@@ -54,8 +54,8 @@ async function createDatabase(beforeNativeMigration) {
 }
 
 const versions = {
-  terms: "safaqat-native-account-terms-demo-draft-2026-12-04-v1",
-  privacy: "safaqat-native-account-privacy-demo-draft-2026-12-04-v1",
+  terms: "safaqat-native-account-terms-demo-draft-2026-12-05-v2",
+  privacy: "safaqat-native-account-privacy-demo-draft-2026-12-05-v2",
 };
 
 test("native account lifecycle: confirmation, persistent session, recovery, logout, deletion", async () => {
@@ -84,7 +84,7 @@ test("native account lifecycle: confirmation, persistent session, recovery, logo
     assert.equal(config.status, 200);
     assert.equal((await config.json()).registrationEnabled, true);
     const form = {
-      fullName: "Synthetic Account", email: "synthetic@example.test", password: "correct-horse-44",
+      nickname: "Synthetic Buyer", email: "synthetic.buyer@gmail.com", password: "correct-horse-44",
       confirmPassword: "correct-horse-44", role: "consumer", termsAccepted: true, privacyAcknowledged: true,
       ageEligible: true, termsVersion: versions.terms, privacyVersion: versions.privacy,
     };
@@ -92,6 +92,9 @@ test("native account lifecycle: confirmation, persistent session, recovery, logo
     assert.equal(sent[0].purpose, "confirm_email");
     const count = sqlite.prepare("SELECT count(*) AS count FROM subscriber_native_account").get().count;
     assert.equal(count, 1);
+    const storedAccount = sqlite.prepare("SELECT nickname, preferred_role FROM subscriber_native_account WHERE email = ?1").get(form.email);
+    assert.equal(storedAccount.nickname, "Synthetic Buyer");
+    assert.equal(storedAccount.preferred_role, "consumer");
     assert.equal((await call("/api/auth/native/register", { method: "POST", body: form })).status, 202);
     assert.equal((await call("/api/auth/native/register", { method: "POST", body: form })).status, 202);
     assert.equal((await call("/api/auth/native/register", { method: "POST", body: form })).status, 429);
@@ -140,7 +143,7 @@ test("registration refuses stale versions and cross-origin requests", async () =
     NATIVE_AUTH_ENABLED: "true", NATIVE_AUTH_REGISTRATION_ENABLED: "true",
     NATIVE_AUTH_POLICY_VERSIONS: JSON.stringify(versions),
   };
-  const body = { fullName: "Synthetic User", email: "test@example.test", password: "password-1234", confirmPassword: "password-1234", role: "consumer", termsAccepted: true, privacyAcknowledged: true, ageEligible: true, termsVersion: "old", privacyVersion: versions.privacy };
+  const body = { nickname: "Synthetic User", email: "test@gmail.com", password: "password-1234", confirmPassword: "password-1234", role: "consumer", termsAccepted: true, privacyAcknowledged: true, ageEligible: true, termsVersion: "old", privacyVersion: versions.privacy };
   try {
     const request = new Request("https://demo.example/api/auth/native/register", { method: "POST", headers: { Origin: "https://evil.example", "Content-Type": "application/json" }, body: JSON.stringify(body) });
     assert.equal((await handleNativeAuthentication(request, env)).status, 403);
@@ -159,7 +162,7 @@ test("DEMO customer registration is public when enabled and remains flag-control
     NATIVE_AUTH_POLICY_VERSIONS: JSON.stringify(versions),
   };
   const form = {
-    fullName: "Public Test Synthetic", email: "public-test@example.test", password: "test-password-123",
+    nickname: "Public Test", email: "public.test@gmail.com", password: "test-password-123",
     confirmPassword: "test-password-123", role: "consumer", termsAccepted: true, privacyAcknowledged: true,
     ageEligible: true, termsVersion: versions.terms, privacyVersion: versions.privacy,
   };
@@ -176,11 +179,21 @@ test("DEMO customer registration is public when enabled and remains flag-control
     assert.equal((await (await call("/api/auth/native/config")).json()).registrationEnabled, true);
     assert.equal((await call("/api/auth/native/register", { method: "POST", body: form })).status, 202);
     assert.equal(sqlite.prepare("SELECT count(*) AS count FROM subscriber_native_account").get().count, 1);
+    assert.equal((await call("/api/auth/native/register", { method: "POST", body: { ...form, email: "public@example.test" } })).status, 400);
+    for (const role of ["merchant", "supplier", "courier", "sales_representative", "factory"]) {
+      const response = await call("/api/auth/native/register", { method: "POST", body: {
+        ...form, nickname: `Public ${role}`, email: `public.${role}@gmail.com`, role,
+      } });
+      assert.equal(response.status, 202, `public signup should accept ${role}`);
+    }
+    assert.equal((await call("/api/auth/native/register", { method: "POST", body: { ...form, email: "owner-role@gmail.com", role: "owner" } })).status, 400);
+    assert.equal((await call("/api/auth/native/register", { method: "POST", body: { ...form, email: "old-field@gmail.com", fullName: "Unexpected", nickname: undefined } })).status, 400);
+    assert.equal(sqlite.prepare("SELECT count(*) AS count FROM subscriber_native_account").get().count, 6);
     assert.equal((await (await call("/api/auth/native/config", { enabled: false })).json()).registrationEnabled, false);
     assert.equal((await call("/api/auth/native/register", {
-      method: "POST", body: { ...form, email: "blocked@example.test" }, enabled: false,
+      method: "POST", body: { ...form, email: "blocked@gmail.com" }, enabled: false,
     })).status, 503);
-    assert.equal(sqlite.prepare("SELECT count(*) AS count FROM subscriber_native_account").get().count, 1);
+    assert.equal(sqlite.prepare("SELECT count(*) AS count FROM subscriber_native_account").get().count, 6);
   } finally { sqlite.close(); }
 });
 
@@ -229,5 +242,6 @@ test("legacy verified membership migrates by mailbox proof without creating a du
     assert.equal(account.role, "consumer");
     assert.equal(sqlite.prepare("SELECT count(*) AS count FROM subscriber").get().count, 1);
     assert.equal(sqlite.prepare("SELECT age_eligible FROM subscriber_native_account").get().age_eligible, 1);
+    assert.equal(sqlite.prepare("SELECT nickname FROM subscriber_native_account").get().nickname, "Legacy Member");
   } finally { sqlite.close(); }
 });

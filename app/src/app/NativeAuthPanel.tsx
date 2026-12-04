@@ -16,7 +16,10 @@ const roleNames = {
 
 const messages = {
   ar: {
-    name: "الاسم بالكامل", email: "البريد الإلكتروني", password: "كلمة المرور", confirm: "تأكيد كلمة المرور",
+    name: "اسم الشهرة", email: "عنوان Gmail", password: "كلمة مرور SAFAQAT", confirm: "تأكيد كلمة المرور",
+    passwordPurpose: "كلمة المرور هذه لحساب SAFAQAT فقط. لا تُدخل كلمة مرور Gmail.",
+    gmailHint: "استخدم عنوان Gmail الخاص بك.",
+    gmailOnly: "استخدم عنوانًا ينتهي بـ @gmail.com.",
     subscribe: "إنشاء الحساب", signIn: "تسجيل الدخول", register: "إنشاء حساب", switchLogin: "لديك حساب؟ تسجيل الدخول",
     switchRegister: "إنشاء حساب جديد", forgot: "نسيت كلمة المرور؟", sendReset: "إرسال رابط الاستعادة", wait: "جارٍ الإرسال…",
     confirmNotice: "إذا أمكن إنشاء الحساب، ستصلك رسالة تأكيد على البريد المدخل. افتح الرابط لإكمال التفعيل.",
@@ -27,7 +30,10 @@ const messages = {
     unavailable: "التسجيل غير متاح حاليًا.",
   },
   en: {
-    name: "Full name", email: "Email address", password: "Password", confirm: "Confirm password",
+    name: "Nickname", email: "Gmail address", password: "SAFAQAT password", confirm: "Confirm password",
+    passwordPurpose: "This password is for SAFAQAT only. Never enter your Gmail password.",
+    gmailHint: "Use your Gmail address.",
+    gmailOnly: "Use an address ending in @gmail.com.",
     subscribe: "Subscribe", signIn: "Sign in", register: "Create account", switchLogin: "Already have an account? Sign in",
     switchRegister: "Create a new account", forgot: "Forgot your password?", sendReset: "Send recovery link", wait: "Sending…",
     confirmNotice: "If the account can be created, a confirmation email will be sent to that address. Open its link to activate the account.",
@@ -91,16 +97,17 @@ export default function NativeAuthPanel({ language, role, mode, returnTo, notice
         window.location.assign(safeReturnTo(returnTo));
         return;
       }
+      if (view === "register" && !email.toLowerCase().endsWith("@gmail.com")) { setStatus(copy.gmailOnly); return; }
       const password = String(values.get("password") ?? "");
       const confirmPassword = String(values.get("confirmPassword") ?? "");
       if (password !== confirmPassword) { setStatus(copy.mismatch); return; }
       if ([...password].length < 8) { setStatus(copy.passwordRule); return; }
-      if (!registrationEnabled || !role || !versions) { setStatus(copy.unavailable); return; }
+      if (!registrationEnabled || !versions) { setStatus(copy.unavailable); return; }
       const acceptedPolicies = values.get("policyAcceptance") === "on";
       const response = await fetch("/api/auth/native/register", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          fullName: String(values.get("fullName") ?? ""), email, password, confirmPassword, role: selectedRole,
+          nickname: String(values.get("nickname") ?? ""), email, password, confirmPassword, role: selectedRole,
           termsAccepted: acceptedPolicies,
           privacyAcknowledged: acceptedPolicies,
           // Adult eligibility remains enforced server-side and by the age clause in the accepted Terms.
@@ -121,12 +128,12 @@ export default function NativeAuthPanel({ language, role, mode, returnTo, notice
     {view === "register" && <p className="safaqat-native-auth-demo-note">{copy.demoDraft}</p>}
     <form className="safaqat-native-auth-form" onSubmit={event => void submit(event)}>
       <h3>{title}</h3>
-      {view === "register" && <label>{copy.name}<input name="fullName" autoComplete="name" maxLength={120} required /></label>}
-      <label>{copy.email}<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
+      {view === "register" && <label>{copy.name}<input name="nickname" autoComplete="nickname" maxLength={40} required /></label>}
+      <label>{copy.email}<input name="email" type="email" autoComplete="email" maxLength={254} placeholder="name@gmail.com" aria-describedby={view === "register" ? "safaqat-gmail-hint" : undefined} required />{view === "register" && <small id="safaqat-gmail-hint">{copy.gmailHint}</small>}</label>
       {view === "register" && !role && <label>{ar ? "نوع الحساب" : "Account type"}<select value={selectedRole} onChange={event => setSelectedRole(event.target.value as NativeRole)}>
         {(Object.keys(roleNames.en) as NativeRole[]).map(value => <option key={value} value={value}>{roleNames[language][value]}</option>)}
       </select></label>}
-      {view !== "recovery" && <label>{copy.password}<input name="password" type="password" autoComplete={view === "login" ? "current-password" : "new-password"} minLength={8} maxLength={128} required /></label>}
+      {view !== "recovery" && <label>{copy.password}<input name="password" type="password" autoComplete={view === "login" ? "current-password" : "new-password"} minLength={8} maxLength={128} required />{view === "register" && <small>{copy.passwordPurpose}</small>}</label>}
       {view === "register" && <label>{copy.confirm}<input name="confirmPassword" type="password" autoComplete="new-password" minLength={8} maxLength={128} required /></label>}
       {view === "register" && <label className="safaqat-native-auth-policy"><input name="policyAcceptance" type="checkbox" required />
         <span>{ar ? "أوافق على " : "I agree to the "}<a href="/policy-review/terms.html" target="_blank" rel="noopener noreferrer">{ar ? "شروط الاستخدام" : "Terms of Use"}</a>{ar ? " وال" : " and "}<a href="/policy-review/privacy.html" target="_blank" rel="noopener noreferrer">{ar ? "خصوصية" : "Privacy Policy"}</a></span>

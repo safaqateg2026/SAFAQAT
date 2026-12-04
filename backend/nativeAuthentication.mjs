@@ -84,7 +84,7 @@ function normalizeEmail(value) {
 }
 
 function validName(value) {
-  return typeof value === "string" && [...value.trim()].length >= 2 && [...value.trim()].length <= 120 &&
+  return typeof value === "string" && [...value.trim()].length >= 2 && [...value.trim()].length <= 40 &&
     !/[\u0000-\u001f\u007f]/.test(value);
 }
 
@@ -221,12 +221,12 @@ export async function handleNativeAuthentication(request, env, {
     let stage = "parse_request";
     try {
     const input = await readBody(request);
-    if (!exactFields(input, ["fullName", "email", "password", "confirmPassword", "role", "termsAccepted", "privacyAcknowledged", "ageEligible", "termsVersion", "privacyVersion"])) {
+    if (!exactFields(input, ["nickname", "email", "password", "confirmPassword", "role", "termsAccepted", "privacyAcknowledged", "ageEligible", "termsVersion", "privacyVersion"])) {
       return response(400, { error: "invalid_registration" });
     }
     const email = normalizeEmail(input.email);
     const versions = policyVersions(env);
-    if (!validName(input.fullName) || !email || !validPassword(input.password) || input.password !== input.confirmPassword ||
+    if (!validName(input.nickname) || !email?.endsWith("@gmail.com") || !validPassword(input.password) || input.password !== input.confirmPassword ||
       !roles.has(input.role) || input.termsAccepted !== true || input.privacyAcknowledged !== true || input.ageEligible !== true ||
       input.termsVersion !== versions.terms || input.privacyVersion !== versions.privacy) {
       return response(400, { error: "invalid_registration" });
@@ -241,10 +241,10 @@ export async function handleNativeAuthentication(request, env, {
     const accountId = crypto.randomUUID();
     stage = "account_insert";
     const account = await env.DB.prepare(`INSERT INTO subscriber_native_account
-      (id, email, full_name, password_hash, account_state, preferred_role, terms_version, privacy_version, age_eligible, accepted_at, created_at, password_changed_at)
+      (id, email, nickname, password_hash, account_state, preferred_role, terms_version, privacy_version, age_eligible, accepted_at, created_at, password_changed_at)
       VALUES (?1, ?2, ?3, ?4, 'pending_email', ?5, ?6, ?7, 1, ?8, ?8, ?8)
       ON CONFLICT(email) DO NOTHING RETURNING id`)
-      .bind(accountId, email, input.fullName.trim(), digest, input.role, versions.terms, versions.privacy, now).first();
+      .bind(accountId, email, input.nickname.trim(), digest, input.role, versions.terms, versions.privacy, now).first();
     if (account) {
       stage = "confirmation_challenge";
       const token = await issueChallenge(env.DB, accountId, "confirm_email", now);
@@ -333,7 +333,7 @@ export async function handleNativeAuthentication(request, env, {
       if (member && member.state === "active") {
         const accountId = crypto.randomUUID();
         account = await env.DB.prepare(`INSERT INTO subscriber_native_account
-          (id, email, full_name, password_hash, account_state, preferred_role, subscriber_id, created_at)
+          (id, email, nickname, password_hash, account_state, preferred_role, subscriber_id, created_at)
           VALUES (?1, ?2, ?3, NULL, 'migration_pending', ?4, ?5, ?6)
           ON CONFLICT(email) DO NOTHING RETURNING id, account_state`)
           .bind(accountId, email, member.full_name, member.role, member.id, now).first();

@@ -42,10 +42,10 @@ test("native auth request cleanup expires transient records and preserves accoun
   const now = Math.floor(Date.now() / 1000);
   const day = 86400;
   sql.prepare(`INSERT INTO subscriber_native_account
-    (id,email,full_name,password_hash,account_state,preferred_role,terms_version,privacy_version,age_eligible,accepted_at,created_at,email_verified_at,password_changed_at)
+    (id,email,nickname,password_hash,account_state,preferred_role,terms_version,privacy_version,age_eligible,accepted_at,created_at,email_verified_at,password_changed_at)
     VALUES ('retention-account','retention@example.test','Synthetic','hash','active','consumer','terms','privacy',1,?1,?1,?1,?1)`).run(now - 40 * day);
   const insertAccount = sql.prepare(`INSERT INTO subscriber_native_account
-    (id,email,full_name,password_hash,account_state,preferred_role,terms_version,privacy_version,age_eligible,accepted_at,created_at)
+    (id,email,nickname,password_hash,account_state,preferred_role,terms_version,privacy_version,age_eligible,accepted_at,created_at)
     VALUES (?1,?2,'Synthetic','hash','pending_email','consumer','terms','privacy',1,?3,?3)`);
   insertAccount.run("stale-pending", "stale@example.test", now - 2 * 3600);
   insertAccount.run("live-pending", "live@example.test", now - 600);
