@@ -272,7 +272,7 @@ async function callback(request, env, now, redirectUri, fetcher, clock) {
   }
 }
 
-async function completeGoogleCallback(env, { subject, email, state, nonce, role, verifiedAt, clear, failed }) {
+export async function completeGoogleCallback(env, { subject, email, state, nonce, role, verifiedAt, clear, failed }) {
   const identity = await env.DB.prepare(`
     SELECT subscriber_id FROM subscriber_google_identity WHERE subject = ?1
   `).bind(subject).first();

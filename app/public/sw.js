@@ -1,5 +1,5 @@
 /* Keep application navigation network-first and cache only the versioned splash and offline notice. */
-const CACHE = "safaqat-offline-v9";
+const CACHE = "safaqat-offline-v10";
 const OFFLINE = "/offline.html";
 const SPLASH = "/images/safaqat-luminous-v4.webp";
 
@@ -33,6 +33,7 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/owner/") || url.pathname.startsWith("/api/owner/")) return;
   if (url.pathname.startsWith("/api/auth/google/") ||
       url.pathname === "/confirm-phone/" || url.pathname === "/owner-registration-test/" ||
+      url.searchParams.has("code") || url.searchParams.has("error") ||
       url.searchParams.has("owner-test") || url.searchParams.has("registration") ||
       url.searchParams.has("google")) return;
   if (url.pathname === SPLASH && !url.search) {

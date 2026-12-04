@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { handleSupabaseGoogleAuth, supabaseAuthConfigured } from "../supabaseGoogleAuthApi.mjs";
+import { databaseForTest } from "./sqliteAdapter.mjs";
+
+const origin = "https://safaqat-testing.pages.dev";
+const project = "https://yeahyeyvzohofocpberr.supabase.co";
+const route = origin + "/api/auth/google";
+const now = 1_800_000_000;
+
+function setup(t) {
+  const { database, sql } = databaseForTest(t, { exclude: ["0039_delegated_admin_rbac_foundation.sql"] });
+  const env = {
+    APP_ORIGIN: origin,
+    DB: database,
+    AUTH_HMAC_SECRET: "a".repeat(64),
+    GOOGLE_AUTH_ENABLED: "false",
+    GOOGLE_PENDING_ENROLLMENT_ENABLED: "true",
+    GOOGLE_REGISTRATION_REQUIRED: "true",
+    GOOGLE_ACCOUNT_ONLY_REGISTRATION: "true",
+    GOOGLE_REGISTRATION_SUBMISSION_ENABLED: "true",
+    GOOGLE_REGISTRATION_POLICY_VERSIONS: JSON.stringify({ terms: "terms-v1", privacy: "privacy-v1" }),
+    ACCOUNTS_ENABLED: "true",
+    PAYMENTS_ENABLED: "false",
+    DELIVERY_ENABLED: "false",
+    SUPABASE_AUTH_ENABLED: "true",
+    SUPABASE_URL: project,
+    SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_12345678901234567890",
+  };
+  return { database, sql, env };
+}
+
+function cookie(response, prefix) {
+  return response.headers.getSetCookie().find(value => value.startsWith(prefix))?.split(";")[0];
+}
+
+async function start(env, role = "consumer") {
+  const response = await handleSupabaseGoogleAuth(new Request(`${route}/start?role=${role}`, {
+    method: "POST",
+    headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.8", "Content-Type": "application/x-www-form-urlencoded" },
+    body: "adult=1",
+  }), env, { clock: () => now });
+  return response;
+}
+
+test("Supabase Google is configured without enabling alternate subscriber providers", t => {
+  const { env } = setup(t);
+  assert.equal(supabaseAuthConfigured(env), true);
+  env.SUPABASE_PUBLISHABLE_KEY = "";
+  assert.equal(supabaseAuthConfigured(env), false);
+});
+
+test("Google-first start uses Supabase authorization and server-held PKCE", async t => {
+  const { database, sql, env } = setup(t);
+  const response = await start(env);
+  assert.equal(response.status, 303);
+  const location = new URL(response.headers.get("Location"));
+  assert.equal(location.origin, project);
+  assert.equal(location.pathname, "/auth/v1/authorize");
+  assert.equal(location.searchParams.get("provider"), "google");
+  assert.equal(location.searchParams.get("redirect_to"), origin);
+  assert.equal(location.searchParams.get("code_challenge_method"), "s256");
+  assert.match(location.searchParams.get("code_challenge"), /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber_google_flow WHERE verifier IS NOT NULL").get().count, 1);
+  assert.match(response.headers.getSetCookie().find(value => value.startsWith("__Host-safaqat_google_flow=")),
+    /Secure; HttpOnly; SameSite=Lax/);
+});
+
+test("Supabase callback validates a Google identity and returns the existing role-bound enrollment flow", async t => {
+  const { database, sql, env } = setup(t);
+  const started = await start(env);
+  const flowCookie = cookie(started, "__Host-safaqat_google_flow=");
+  const calls = [];
+  const fetcher = async (url, init) => {
+    calls.push({ url, init });
+    assert.equal(url, `${project}/auth/v1/token?grant_type=pkce`);
+    assert.equal(init.headers.apikey, env.SUPABASE_PUBLISHABLE_KEY);
+    const body = JSON.parse(init.body);
+    assert.equal(body.auth_code, "demo-auth-code");
+    assert.match(body.code_verifier, /^[0-9a-f]{64}$/);
+    return Response.json({
+      access_token: "provider-session-not-retained",
+      token_type: "bearer",
+      user: {
+        id: "97b0eefe-4f11-4fc8-85d7-a9c473ea91f0",
+        email: "demo@example.test",
+        email_confirmed_at: new Date(now * 1000).toISOString(),
+        app_metadata: { provider: "google", providers: ["google"] },
+        identities: [{ provider: "google", id: "google-id", identity_data: { sub: "google-subject" } }],
+      },
+    });
+  };
+  const response = await handleSupabaseGoogleAuth(new Request(`${route}/callback?code=demo-auth-code`, {
+    headers: { Cookie: flowCookie },
+  }), env, { fetcher, clock: () => now });
+  assert.equal(calls.length, 1);
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("Location"), "/?registration=consumer");
+  assert.ok(response.headers.getSetCookie().some(value => value.startsWith("__Host-safaqat_google_registration=")));
+  assert.equal(sql.prepare("SELECT verified_subject FROM subscriber_google_flow WHERE verified_email = ?").get("demo@example.test").verified_subject,
+    "google-subject");
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber").get().count, 0);
+  assert.equal(database, env.DB);
+});
+
+test("adult and origin checks reject before starting Supabase Auth", async t => {
+  const { env } = setup(t);
+  const noAge = await handleSupabaseGoogleAuth(new Request(`${route}/start?role=consumer`, {
+    method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.8", "Content-Type": "application/x-www-form-urlencoded" },
+    body: "adult=0",
+  }), env, { clock: () => now });
+  assert.equal(noAge.status, 403);
+  const wrongOrigin = await handleSupabaseGoogleAuth(new Request(`${route}/start?role=consumer`, {
+    method: "POST", headers: { Origin: "https://attacker.example", "CF-Connecting-IP": "192.0.2.8", "Content-Type": "application/x-www-form-urlencoded" },
+    body: "adult=1",
+  }), env, { clock: () => now });
+  assert.equal(wrongOrigin.status, 403);
+});
+
+test("browse-only sign-in works with enrollment disabled and creates no subscriber record", async t => {
+  const { sql, env } = setup(t);
+  env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED = "false";
+  env.GOOGLE_PENDING_ENROLLMENT_ENABLED = "false";
+  env.ACCOUNTS_ENABLED = "false";
+  const noAgeConfirmation = await handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
+    method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.9", "Content-Type": "application/x-www-form-urlencoded" },
+    body: "adult=0",
+  }), env, { clock: () => now });
+  assert.equal(noAgeConfirmation.status, 403);
+  const started = await handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
+    method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.9", "Content-Type": "application/x-www-form-urlencoded" },
+    body: "adult=1",
+  }), env, { clock: () => now });
+  assert.equal(started.status, 303);
+  const authorize = new URL(started.headers.get("Location"));
+  assert.equal(authorize.searchParams.get("provider"), "google");
+  assert.equal(authorize.searchParams.get("redirect_to"), origin);
+  assert.equal(sql.prepare("SELECT draft_role FROM subscriber_google_flow").get().draft_role, null);
+
+  const flowCookie = cookie(started, "__Host-safaqat_google_flow=");
+  const callback = await handleSupabaseGoogleAuth(new Request(`${route}/callback?code=demo-browse-code`, {
+    headers: { Cookie: flowCookie },
+  }), env, { clock: () => now, fetcher: async url => {
+    assert.equal(url, `${project}/auth/v1/token?grant_type=pkce`);
+    return Response.json({
+      access_token: "demo-provider-access-token-0123456789",
+      expires_in: 3600,
+      user: {
+        id: "97b0eefe-4f11-4fc8-85d7-a9c473ea91f0", email: "browse@example.test",
+        email_confirmed_at: new Date(now * 1000).toISOString(),
+        app_metadata: { provider: "google" },
+        identities: [{ provider: "google", id: "google-id", identity_data: { sub: "google-subject" } }],
+      },
+    });
+  } });
+  assert.equal(callback.status, 303);
+  assert.equal(callback.headers.get("Location"), "/?google=signed_in");
+  const sessionCookie = cookie(callback, "__Host-safaqat_demo_google_session=");
+  assert.match(callback.headers.getSetCookie().find(value => value.startsWith("__Host-safaqat_demo_google_session=")),
+    /Secure; HttpOnly; SameSite=Lax; Max-Age=3600/);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber").get().count, 0);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber_google_flow").get().count, 0);
+
+  const status = await handleSupabaseGoogleAuth(new Request(`${route}/browse/status`, {
+    headers: { Cookie: sessionCookie },
+  }), env, { clock: () => now, fetcher: async (url, init) => {
+    assert.equal(url, `${project}/auth/v1/user`);
+    assert.match(init.headers.Authorization, /^Bearer /);
+    return Response.json({
+      id: "97b0eefe-4f11-4fc8-85d7-a9c473ea91f0", email: "browse@example.test",
+      email_confirmed_at: new Date(now * 1000).toISOString(), app_metadata: { provider: "google" },
+      identities: [{ provider: "google", id: "google-id" }],
+    });
+  } });
+  assert.deepEqual(await status.json(), { state: "signed_in", email: "browse@example.test" });
+});
+
+test("browse callback reports a safe PKCE exchange stage code", async t => {
+  const { env } = setup(t);
+  const started = await handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
+    method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.10", "Content-Type": "application/x-www-form-urlencoded" },
+    body: "adult=1",
+  }), env, { clock: () => now });
+  const diagnostics = [];
+  const warn = console.warn;
+  console.warn = (...args) => diagnostics.push(args);
+  let callback;
+  try {
+    callback = await handleSupabaseGoogleAuth(new Request(`${route}/callback?code=demo-browse-code`, {
+      headers: { Cookie: cookie(started, "__Host-safaqat_google_flow=") },
+    }), env, { clock: () => now, fetcher: async () => Response.json({
+      code: "bad_code_verifier", msg: "sensitive provider detail must not be logged",
+    }, { status: 400 }) });
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(callback.status, 303);
+  assert.equal(new URL(callback.headers.get("Location"), origin).searchParams.get("reason"), "supabase_exchange");
+  assert.ok(callback.headers.getSetCookie().some(value => value.startsWith("__Host-safaqat_google_flow=") && value.includes("Max-Age=0")));
+  assert.deepEqual(diagnostics.find(([event]) => event === "safaqat_demo_google_pkce_exchange_failed"), [
+    "safaqat_demo_google_pkce_exchange_failed", { status: 400, providerCode: "bad_code_verifier" },
+  ]);
+  assert.equal(JSON.stringify(diagnostics).includes("sensitive provider detail"), false);
+});

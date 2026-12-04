@@ -71,6 +71,11 @@ const roles = [
   { id: "consumer", icon: "home" },
 ] as const;
 
+const browseRoleLabels = {
+  ar: { consumer: "المشتري", merchant: "التاجر", supplier: "المورد", courier: "مندوب التوصيل" },
+  en: { consumer: "Buyer", merchant: "Merchant", supplier: "Supplier", courier: "Delivery courier" },
+} as const;
+
 function registrationRole(value: string | null | undefined): RegistrationRole | undefined {
   return value && Object.hasOwn(registrationMessages.en.title, value) ? value as RegistrationRole : undefined;
 }
@@ -83,12 +88,12 @@ type GoogleStatus = {
   role?: RegistrationRole;
   canRestartEnrollment?: boolean;
   expiresIn: number;
-};
+} | { state: "signed_out" };
 
 const googleFailureCodes = new Set([
   "access_denied", "account_unavailable", "adult_confirmation_required", "browser_cookie", "demo_tester_required", "embedded_browser",
-  "enrollment_disabled", "enrollment_storage", "flow_expired", "flow_state", "flow_storage",
-  "identity_invalid", "identity_keys", "identity_nonce", "provider_denied",
+  "enrollment_disabled", "enrollment_storage", "flow_cookie_missing", "flow_expired", "flow_lookup_failed", "flow_state", "flow_storage",
+  "identity_invalid", "identity_keys", "identity_nonce", "provider_denied", "supabase_exchange",
   "status_cookie", "status_proof", "status_session", "status_storage", "status_unavailable",
   "token_client", "token_exchange", "token_grant", "token_redirect", "token_response",
 ]);
@@ -103,6 +108,11 @@ const googleMessages = {
     testerRequired: "استخدم حساب Google المخصص لاختبار التسجيل في النسخة التجريبية.",
     code: "رمز التشخيص",
     signedIn: "تم تسجيل الدخول باستخدام Google.",
+    signIn: "تسجيل الدخول باستخدام Google",
+    disclosure: "يُستخدم تسجيل الدخول للمصادقة وتصفح المنتجات فقط. قد تحتفظ Supabase Auth بمعرّف Google والبريد الإلكتروني وحالة التحقق وبعض بيانات الملف الشخصي التي يرسلها Google. لن ينشئ هذا الإجراء عضوية أو ملف مشترك أو يطلب الهاتف أو مستندات الهوية أو بيانات الدفع.",
+    adult: "أؤكد أن عمري 18 عاماً أو أكثر.",
+    browse: "متابعة تصفح المنتجات",
+    signOut: "تسجيل الخروج",
   },
   en: {
     title: "Google verification",
@@ -112,6 +122,11 @@ const googleMessages = {
     testerRequired: "Use the Google account configured for DEMO registration testing.",
     code: "Diagnostic code",
     signedIn: "You’re signed in with Google.",
+    signIn: "Sign in with Google",
+    disclosure: "Sign-in is used only for authentication and product browsing. Supabase Auth may retain your Google ID, email, verification status, and profile fields Google provides. This does not create a SAFAQAT subscriber membership or profile, and does not request a phone number, identity documents, or payment details.",
+    adult: "I confirm that I am 18 years of age or older.",
+    browse: "Continue browsing products",
+    signOut: "Sign out",
   },
 };
 
@@ -161,6 +176,7 @@ export default function SafaqatLanding() {
     shareUrl?: string; registration?: RegistrationRole; google?: boolean;
   }) | null>(null);
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [googleSignInEnabled, setGoogleSignInEnabled] = useState(false);
   const [adultOnly, setAdultOnly] = useState(true);
   const [ownerEntry, setOwnerEntry] = useState("");
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus | "loading" | "expired">("loading");
@@ -172,8 +188,8 @@ export default function SafaqatLanding() {
   const [language, setLanguage] = useState<Language>("ar");
   const messages = landingMessages[language];
   const googleCopy = googleMessages[language];
-  const verifiedEmail = typeof googleStatus === "object" ? googleStatus.email : undefined;
-  const canRestartEnrollment = googleEnabled && typeof googleStatus === "object" &&
+  const verifiedEmail = typeof googleStatus === "object" && googleStatus.state !== "signed_out" ? googleStatus.email : undefined;
+  const canRestartEnrollment = googleEnabled && typeof googleStatus === "object" && googleStatus.state !== "signed_out" &&
     googleStatus.canRestartEnrollment === true;
   const direction = language === "ar" ? "rtl" : "ltr";
   const requestInstall = usePwaInstall(language);
@@ -181,16 +197,27 @@ export default function SafaqatLanding() {
   useEffect(() => {
     let controller: AbortController;
     let enrollmentEnabled = false;
+    let signInEnabled = false;
     const configRequest = new AbortController();
     let expiry: ReturnType<typeof setTimeout>;
 
-    async function recover(initial = false) {
+    async function recover(initial = false, browseAuth = signInEnabled) {
       controller?.abort();
       controller = new AbortController();
       const { signal } = controller;
       const params = new URLSearchParams(window.location.search);
-      const role = registrationRole(params.get("registration"));
+      const role = enrollmentEnabled ? registrationRole(params.get("registration")) : undefined;
       const result = params.get("google");
+      if (initial && (params.has("code") || params.has("error"))) {
+        const callback = new URL("/api/auth/google/callback", window.location.origin);
+        const code = params.get("code");
+        const error = params.get("error");
+        if (code && /^[A-Za-z0-9._~-]{1,4096}$/.test(code)) callback.searchParams.set("code", code);
+        else if (error === "access_denied") callback.searchParams.set("error", error);
+        else callback.searchParams.set("error", "provider_denied");
+        window.location.replace(callback.href);
+        return;
+      }
       if (initial && (result === "failed" || result === "signed_in")) {
         setDialog({ google: true, title: "", description: "" });
       }
@@ -198,11 +225,14 @@ export default function SafaqatLanding() {
         const reason = params.get("reason") ?? "";
         if (googleFailureCodes.has(reason)) setGoogleFailure(reason);
         setGoogleStatus("expired");
+        return;
       }
 
       try {
-        const response = await fetch("/api/auth/google/status", {
+        const useBrowseAuth = browseAuth && !role;
+        const response = await fetch(useBrowseAuth ? "/api/auth/google/browse/status" : "/api/auth/google/status", {
           cache: "no-store", signal,
+          ...(useBrowseAuth && result === "signed_in" && { headers: { "X-Safaqat-Auth-Return": "1" } }),
         });
         if (!response.ok) {
           const { reason } = await response.json();
@@ -214,7 +244,13 @@ export default function SafaqatLanding() {
         }
         const status: GoogleStatus = await response.json();
         if (signal.aborted) return;
-        if (!Number.isInteger(status.expiresIn) || status.expiresIn < 1 || status.expiresIn > 1800) {
+        if (useBrowseAuth) {
+          if (status.state !== "signed_in" && status.state !== "signed_out") throw new Error("google_status_invalid");
+          if (result === "signed_in" && status.state !== "signed_in") throw new Error("google_status_expired");
+          setGoogleStatus(status);
+          return;
+        }
+        if (status.state === "signed_out" || !Number.isInteger(status.expiresIn) || status.expiresIn < 1 || status.expiresIn > 1800) {
           throw new Error("google_status_expired");
         }
         clearTimeout(expiry);
@@ -233,26 +269,30 @@ export default function SafaqatLanding() {
       } catch {
         if (!signal.aborted && result !== "failed") {
           setGoogleFailure("status_unavailable");
+          setGoogleStatus("expired");
         }
       }
     }
 
     async function configure() {
       const role = registrationRole(new URLSearchParams(window.location.search).get("registration"));
-      if (role) setDialog({ registration: role, title: "", description: "" });
       try {
         const response = await fetch("/api/auth/google/config", { cache: "no-store", signal: configRequest.signal });
         if (!response.ok) return;
         const configuration = await response.json();
         if (configRequest.signal.aborted) return;
         setAdultOnly(configuration.adultEligibilityRequired === true);
-        if (configuration.enrollmentEnabled !== true) return;
-        enrollmentEnabled = true;
-        setOwnerEntry(document.querySelector<HTMLMetaElement>('meta[name="safaqat-owner-entry"]')?.content ?? "");
-        setGoogleEnabled(true);
-        const agent = navigator.userAgent;
-        setEmbeddedAndroid(/Android/i.test(agent) && /; wv\b|FBAN\/|FBAV\/|Instagram/i.test(agent));
-        void recover(true);
+        signInEnabled = configuration.googleSignInEnabled === true;
+        setGoogleSignInEnabled(signInEnabled);
+        if (configuration.enrollmentEnabled === true) {
+          enrollmentEnabled = true;
+          if (role) setDialog({ registration: role, title: "", description: "" });
+          setOwnerEntry(document.querySelector<HTMLMetaElement>('meta[name="safaqat-owner-entry"]')?.content ?? "");
+          setGoogleEnabled(true);
+          const agent = navigator.userAgent;
+          setEmbeddedAndroid(/Android/i.test(agent) && /; wv\b|FBAN\/|FBAV\/|Instagram/i.test(agent));
+        }
+        if (signInEnabled || enrollmentEnabled) void recover(true, signInEnabled);
       } catch {
         // An unavailable capability endpoint leaves enrollment gated.
 
@@ -260,10 +300,10 @@ export default function SafaqatLanding() {
     }
     void configure();
     const recheck = () => {
-      if (enrollmentEnabled && document.visibilityState === "visible") void recover();
+      if ((enrollmentEnabled || signInEnabled) && document.visibilityState === "visible") void recover(false);
     };
     const restorePage = (event: PageTransitionEvent) => {
-      if (enrollmentEnabled && event.persisted) void recover();
+      if ((enrollmentEnabled || signInEnabled) && event.persisted) void recover(false);
     };
     document.addEventListener("visibilitychange", recheck);
     window.addEventListener("pageshow", restorePage);
@@ -292,9 +332,13 @@ export default function SafaqatLanding() {
     document.documentElement.dir = direction;
   }, [language, direction]);
 
-  function openRegistration(role: RegistrationRole) {
-    window.history.replaceState(window.history.state, "", "/?registration=" + role);
-    setDialog({ title: "", description: "", registration: role });
+  function openBrowseGoogleSignIn() {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("registration");
+    url.searchParams.delete("google");
+    url.searchParams.delete("reason");
+    window.history.replaceState(window.history.state, "", url);
+    setDialog({ google: true, title: "", description: "" });
   }
 
   function toggleLanguage() {
@@ -410,8 +454,9 @@ export default function SafaqatLanding() {
                   type="button"
                   className="safaqat-role"
                   data-role={role.id}
+                  aria-label={browseRoleLabels[language][role.id]}
                   aria-haspopup="dialog"
-                  onClick={() => openRegistration(role.id)}
+                  onClick={openBrowseGoogleSignIn}
                 >
                   <svg className="safaqat-role-icon" viewBox="0 0 80 48" aria-hidden="true">
                     {roleArtwork[role.icon]}
@@ -420,10 +465,6 @@ export default function SafaqatLanding() {
                   <small>{messages.roles[role.id][1]}</small>
                 </button>
               ))}
-            </div>
-            <div className="registration-google-actions">
-              {(["sales_representative", "factory"] as const).map(role => <button key={role} type="button" data-role={role}
-                aria-haspopup="dialog" onClick={() => openRegistration(role)}>{registrationMessages[language].title[role]}</button>)}
             </div>
           </section>
           <button type="button" className="safaqat-download" onClick={install}>
@@ -457,11 +498,11 @@ export default function SafaqatLanding() {
           <p id="safaqat-dialog-description" role={dialog?.google ? "status" : undefined}>
             {dialog?.google ? (
               googleStatus === "loading" ? googleCopy.loading :
-                googleStatus === "expired" ? googleCopy.expired : <>
-                  <bdi dir="ltr" style={{ overflowWrap: "anywhere" }}>{googleStatus.email}</bdi>
-                  <br />
-                  {googleStatus.state === "signed_in" && googleCopy.signedIn}
-                </>
+                googleStatus === "expired" ? googleCopy.expired :
+                  googleStatus.state === "signed_out" ? googleCopy.disclosure : <>
+                    <bdi dir="ltr" style={{ overflowWrap: "anywhere" }}>{googleStatus.email}</bdi>
+                    <br />{googleCopy.signedIn}
+                  </>
             ) : dialog?.registration ? registrationMessages[language].preview : dialog?.description}
           </p>
           {dialog?.google && googleStatus === "expired" && googleFailure && (
@@ -485,6 +526,20 @@ export default function SafaqatLanding() {
           )}
           {dialog?.shareUrl && (
             <input className="safaqat-share-link" aria-label={messages.shareLink} dir="ltr" readOnly value={dialog.shareUrl} onFocus={event => event.currentTarget.select()} />
+          )}
+          {dialog?.google && googleSignInEnabled && googleStatus !== "loading" && googleStatus !== "expired" && googleStatus.state === "signed_out" && (
+            <form className="safaqat-google-consent" method="post" action="/api/auth/google/browse/start">
+              {adultOnly && <label className="safaqat-google-age"><input type="checkbox" name="adult" value="1" required />{googleCopy.adult}</label>}
+              <button type="submit" className="safaqat-google-submit"><span aria-hidden="true">G</span>{googleCopy.signIn}</button>
+            </form>
+          )}
+          {dialog?.google && googleStatus !== "loading" && googleStatus !== "expired" && googleStatus.state === "signed_in" && (
+            <div className="safaqat-google-session-actions">
+              <a href="/marketplace/">{googleCopy.browse}</a>
+              <form method="post" action="/api/auth/google/browse/logout">
+                <button type="submit">{googleCopy.signOut}</button>
+              </form>
+            </div>
           )}
         </div>
       </dialog>

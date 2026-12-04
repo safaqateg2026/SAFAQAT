@@ -57,11 +57,4 @@
 .safaqat-landing[lang=en] .safaqat-download{--home-art:url(/images/home-v20261127/desktop/en/download.webp)!important }
  }
 @media not (min-aspect-ratio:6/5){.safaqat-landing:is([lang=ar],[lang=en]) .safaqat-actions button{background-size:100% 100%!important }
-.safaqat-landing:is([lang=ar],[lang=en]) .safaqat-guest{width:76%!important;height:6%!important;top:55%!important;left:12%!important }
-.safaqat-landing:is([lang=ar],[lang=en]) .safaqat-role{width:49%!important;height:min(10.3%, calc(var(--canvas-w) * .202))!important }
-.safaqat-landing:is([lang=ar],[lang=en]) .safaqat-actions [data-role=merchant]{top:61.5%!important;left:.5%!important }
-.safaqat-landing:is([lang=ar],[lang=en]) .safaqat-actions [data-role=consumer]{top:61.5%!important;left:50.5%!important }
-.safaqat-landing:is([lang=ar],[lang=en]) .safaqat-actions [data-role=supplier]{top:72.3%!important;left:.5%!important }
-.safaqat-landing:is([lang=ar],[lang=en]) .safaqat-actions [data-role=courier]{top:72.3%!important;left:50.5%!important }
-.safaqat-landing:is([lang=ar],[lang=en]) .safaqat-download{width:99%!important;height:min(13.4%, calc(var(--canvas-w) * .245))!important;top:83.2%!important;left:.5%!important }
  }

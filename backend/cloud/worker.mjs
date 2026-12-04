@@ -11,6 +11,9 @@ import { handleGmailSmtpOwnerTest } from "../gmailSmtpOwnerTest.mjs";
 import { handleOwnerAuthentication } from "../ownerAuthentication.mjs";
 import { handleOwnerAdministration } from "../ownerAdministrationApi.mjs";
 import { googleAuthConfigured, googleOAuthClientStatus, handleGoogleAuth } from "../googleAuthApi.mjs";
+import {
+  handleSupabaseGoogleAuth, supabaseAuthConfigured, supabaseRegistrationConfigured,
+} from "../supabaseGoogleAuthApi.mjs";
 import { approvedVersions } from "../googleRegistrationSubmission.mjs";
 
 import { phoneEmailDeliveryConfigured } from "../providers/phoneAuthorizationEmail.mjs";
@@ -62,12 +65,16 @@ export default {
           env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED === "true" && Boolean(approvedVersions(env)) &&
           phoneEmailDeliveryConfigured(env) && Boolean(env.DB);
         let oauthBinding;
-        if (env.GOOGLE_EXPECTED_CLIENT_ID !== undefined) {
+        if (env.SUPABASE_AUTH_ENABLED === "true") {
+          oauthBinding = { provider: "supabase_google", configured: supabaseAuthConfigured(env) };
+        } else if (env.GOOGLE_EXPECTED_CLIENT_ID !== undefined) {
           const { clientIdMatches, clientSecretConfigured } = googleOAuthClientStatus(env);
           oauthBinding = { clientIdMatches, clientSecretConfigured };
         }
         return json(200, {
-          enrollmentEnabled: directEmailEnabled || (Boolean(googleAuthConfigured(env)) &&
+          googleSignInEnabled: env.SUPABASE_AUTH_ENABLED === "true" && supabaseAuthConfigured(env),
+          enrollmentEnabled: directEmailEnabled || (Boolean(env.SUPABASE_AUTH_ENABLED === "true"
+            ? supabaseRegistrationConfigured(env) : googleAuthConfigured(env)) &&
             env.GOOGLE_PENDING_ENROLLMENT_ENABLED === "true" && phoneEmailDeliveryConfigured(env)),
           directEmailEnabled,
           ...(env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" && { adultEligibilityRequired: true }),
@@ -95,6 +102,15 @@ export default {
       }
 
       if (url.pathname.startsWith("/api/auth/google/")) {
+        if (env.SUPABASE_AUTH_ENABLED === "true") {
+          if (["start", "callback", "browse/start", "browse/status", "browse/logout"]
+            .includes(url.pathname.slice("/api/auth/google/".length))) {
+            return await handleSupabaseGoogleAuth(request, env);
+          }
+          if (["authorize", "callback/legacy"].includes(url.pathname.slice("/api/auth/google/".length))) {
+            return json(404, { error: "not_found" });
+          }
+        }
         return await handleGoogleAuth(request, env);
       }
 
