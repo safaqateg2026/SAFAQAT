@@ -345,6 +345,25 @@ async function enrollmentStatus(request, env, now) {
   } });
 }
 
+export async function handleGoogleEnrollmentStatus(request, env, {
+  clock = () => Math.floor(Date.now() / 1000),
+} = {}) {
+  const { origin, protocol } = new URL(request.url);
+  const requestOrigin = request.headers.get("Origin");
+  if (protocol !== "https:" || origin !== env.APP_ORIGIN ||
+      (requestOrigin && requestOrigin !== origin)) return response(403, { error: "origin_denied" });
+  if (request.method !== "GET") return response(405, { error: "method_not_allowed" });
+  if (env.GOOGLE_PENDING_ENROLLMENT_ENABLED !== "true" || !approvedVersions(env)) {
+    return response(503, { body: { error: "enrollment_disabled", reason: "enrollment_disabled" } });
+  }
+  try {
+    return await enrollmentStatus(request, env, clock());
+  } catch {
+    logGoogleFailure(env, "status_storage");
+    return response(503, { body: { error: "service_unavailable", reason: "status_storage" } });
+  }
+}
+
 async function pendingProof(request, env, now) {
   const token = readGoogleRegistrationCookie(request);
   const proof = token && await readGoogleProof(env.DB, token, now);

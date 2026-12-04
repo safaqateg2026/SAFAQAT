@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { handleSupabaseGoogleAuth, supabaseAuthConfigured } from "../supabaseGoogleAuthApi.mjs";
+import { handleGoogleEnrollmentStatus } from "../googleAuthApi.mjs";
 import { databaseForTest } from "./sqliteAdapter.mjs";
 
 const origin = "https://safaqat-testing.pages.dev";
@@ -248,6 +249,69 @@ test("browse session restores on repeated route checks, clears on sign-out, and 
   const secondStart = await startBrowse();
   const secondCallback = await issueSession(secondStart);
   await verifyCookie(cookie(secondCallback, "__Host-safaqat_demo_google_session="));
+});
+
+test("verified Supabase session continues into the selected role without a second OAuth round trip", async t => {
+  const { sql, env } = setup(t);
+  env.GMAIL_APP_PASSWORD = "synthetic-gmail-app-password";
+  env.PHONE_EMAIL_CODE_HMAC_SECRET = "12".repeat(32);
+  const sessionToken = "A".repeat(64);
+  let authChecks = 0;
+  const response = await handleSupabaseGoogleAuth(new Request(`${route}/enrollment/start?role=supplier`, {
+    method: "POST",
+    headers: {
+      Origin: origin, "CF-Connecting-IP": "192.0.2.44", "Content-Type": "application/x-www-form-urlencoded",
+      Cookie: `__Host-safaqat_demo_google_session=${sessionToken}`,
+    },
+    body: "adult=1",
+  }), env, { clock: () => now, fetcher: async url => {
+    authChecks++;
+    assert.equal(url, `${project}/auth/v1/user`);
+    return Response.json({
+      id: "97b0eefe-4f11-4fc8-85d7-a9c473ea91f0", email: "supplier@example.test",
+      email_confirmed_at: new Date(now * 1000).toISOString(), app_metadata: { provider: "google" },
+      identities: [{ provider: "google", id: "google-id", identity_data: { sub: "google-subject" } }],
+    });
+  } });
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("Location"), "/?registration=supplier");
+  assert.equal(authChecks, 1);
+  assert.ok(response.headers.getSetCookie().some(value => value.startsWith("__Host-safaqat_google_registration=")));
+  const flow = sql.prepare("SELECT verified_subject, verified_email, draft_role, nonce, auth_method FROM subscriber_google_flow WHERE verified_subject = ?").get("google-subject");
+  assert.equal(flow.verified_subject, "google-subject");
+  assert.equal(flow.verified_email, "supplier@example.test");
+  assert.equal(flow.draft_role, "supplier");
+  assert.equal(flow.auth_method, "google");
+  assert.match(flow.nonce, /^adult_/);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber").get().count, 0);
+  const registrationCookie = response.headers.getSetCookie().find(value => value.startsWith("__Host-safaqat_google_registration="));
+  const status = await handleGoogleEnrollmentStatus(new Request(`${origin}/api/auth/google/status`, {
+    headers: { Origin: origin, Cookie: registrationCookie.split(";")[0] },
+  }), env, { clock: () => now });
+  assert.equal(status.status, 200);
+  assert.deepEqual(await status.json(), {
+    state: "pending_enrollment", email: "supplier@example.test", expiresAt: now + 1800,
+    expiresIn: 1800, role: "supplier",
+  });
+});
+
+test("Supabase enrollment handoff rejects missing age confirmation and disabled prerequisites", async t => {
+  const { env } = setup(t);
+  env.GMAIL_APP_PASSWORD = "synthetic-gmail-app-password";
+  env.PHONE_EMAIL_CODE_HMAC_SECRET = "12".repeat(32);
+  const request = body => new Request(`${route}/enrollment/start?role=consumer`, {
+    method: "POST", headers: {
+      Origin: origin, "CF-Connecting-IP": "192.0.2.45", "Content-Type": "application/x-www-form-urlencoded",
+      Cookie: `__Host-safaqat_demo_google_session=${"A".repeat(64)}`,
+    }, body,
+  });
+  const noAge = await handleSupabaseGoogleAuth(request("adult=0"), env, { clock: () => now });
+  assert.equal(noAge.status, 303);
+  assert.equal(noAge.headers.get("Location"), "/?registration=consumer&enrollment_error=adult_confirmation_required");
+  env.GOOGLE_REGISTRATION_SUBMISSION_ENABLED = "false";
+  const disabled = await handleSupabaseGoogleAuth(request("adult=1"), env, { clock: () => now });
+  assert.equal(disabled.status, 303);
+  assert.equal(disabled.headers.get("Location"), "/?registration=consumer&enrollment_error=enrollment_disabled");
 });
 
 test("browse callback reports a safe PKCE exchange stage code", async t => {

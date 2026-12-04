@@ -10,7 +10,7 @@ import { handleDirectEmailRegistration } from "../directEmailRegistration.mjs";
 import { handleGmailSmtpOwnerTest } from "../gmailSmtpOwnerTest.mjs";
 import { handleOwnerAuthentication } from "../ownerAuthentication.mjs";
 import { handleOwnerAdministration } from "../ownerAdministrationApi.mjs";
-import { googleAuthConfigured, googleOAuthClientStatus, handleGoogleAuth } from "../googleAuthApi.mjs";
+import { googleAuthConfigured, googleOAuthClientStatus, handleGoogleAuth, handleGoogleEnrollmentStatus } from "../googleAuthApi.mjs";
 import {
   handleSupabaseGoogleAuth, supabaseAuthConfigured, supabaseRegistrationConfigured,
 } from "../supabaseGoogleAuthApi.mjs";
@@ -103,10 +103,11 @@ export default {
 
       if (url.pathname.startsWith("/api/auth/google/")) {
         if (env.SUPABASE_AUTH_ENABLED === "true") {
-          if (["start", "callback", "browse/start", "browse/status", "browse/logout"]
+          if (["start", "callback", "browse/start", "browse/status", "browse/logout", "enrollment/start"]
             .includes(url.pathname.slice("/api/auth/google/".length))) {
             return await handleSupabaseGoogleAuth(request, env);
           }
+          if (url.pathname === "/api/auth/google/status") return await handleGoogleEnrollmentStatus(request, env);
           if (["authorize", "callback/legacy"].includes(url.pathname.slice("/api/auth/google/".length))) {
             return json(404, { error: "not_found" });
           }

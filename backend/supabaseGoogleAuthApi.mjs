@@ -7,6 +7,7 @@ import {
 } from "./googleRegistration.mjs";
 import { createSessionSecret, digestSessionToken } from "./sessions.mjs";
 import { readBoundedBody } from "./providers/webhookSecurity.mjs";
+import { phoneEmailDeliveryConfigured } from "./providers/phoneAuthorizationEmail.mjs";
 
 const prefix = "/api/auth/google";
 const demoOrigin = "https://safaqat-testing.pages.dev";
@@ -17,6 +18,7 @@ const roles = new Set(["merchant", "supplier", "courier", "consumer", "sales_rep
 const encoder = new TextEncoder();
 const callbackSeconds = 600;
 const maxSessionSeconds = 3600;
+const registrationRoles = new Set(["merchant", "supplier", "courier", "consumer", "sales_representative", "factory"]);
 
 function response(status, { location, error, body, cookies = [] } = {}) {
   const headers = new Headers({
@@ -56,6 +58,10 @@ function failure(reason) {
   console.warn("safaqat_demo_google_auth_failure", { reason: allowed.has(reason) ? reason : "provider_denied" });
   return response(303, { location: "/?google=failed&reason=" + (allowed.has(reason) ? reason : "provider_denied"),
     cookies: [googleFlowCookie("", 0), googleRegistrationCookie("", 0), browseReturnCookie("", 0)] });
+}
+
+function enrollmentLocation(role, reason) {
+  return `/?registration=${encodeURIComponent(role)}${reason ? `&enrollment_error=${encodeURIComponent(reason)}` : ""}`;
 }
 
 function safeBrowseReturnPath(value) {
@@ -256,13 +262,78 @@ async function authenticatedUser(env, token, fetcher, traceReturn = false) {
   }
   const user = await result.json();
   const identity = Array.isArray(user?.identities) ? user.identities.find(item => item?.provider === "google") : null;
+  const subject = identity?.identity_data?.sub ?? identity?.id;
   if (user?.app_metadata?.provider !== "google" || !identity || typeof user.id !== "string" ||
       !/^[0-9a-f-]{36}$/i.test(user.id) || typeof user.email !== "string" ||
-      !/^[^\s@]{1,254}@[A-Za-z0-9.-]{1,253}$/.test(user.email) || !user.email_confirmed_at) {
+      !/^[^\s@]{1,254}@[A-Za-z0-9.-]{1,253}$/.test(user.email) ||
+      typeof subject !== "string" || !/^[A-Za-z0-9_-]{1,255}$/.test(subject) || !user.email_confirmed_at) {
     if (traceReturn) console.warn("safaqat_demo_google_session_rejected", { reason: "identity_invalid" });
     return null;
   }
-  return { email: user.email.toLowerCase() };
+  return { email: user.email.toLowerCase(), subject };
+}
+
+async function enrollmentStart(request, env, now, fetcher) {
+  const url = new URL(request.url);
+  const role = url.searchParams.get("role");
+  if (request.method !== "POST" || request.headers.get("Origin") !== env.APP_ORIGIN) {
+    return response(request.method === "POST" ? 403 : 405, { error: "origin_denied" });
+  }
+  if (url.searchParams.size !== 1 || !registrationRoles.has(role ?? "")) {
+    return response(400, { error: "invalid_request" });
+  }
+  if (!supabaseRegistrationConfigured(env) || !phoneEmailDeliveryConfigured(env)) {
+    return response(303, { location: enrollmentLocation(role, "enrollment_disabled") });
+  }
+  const contentType = request.headers.get("Content-Type")?.split(";")[0].trim();
+  const bytes = contentType === "application/x-www-form-urlencoded" && await readBoundedBody(request, 64);
+  if (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" &&
+      (!bytes || new TextDecoder().decode(bytes) !== "adult=1")) {
+    return response(303, { location: enrollmentLocation(role, "adult_confirmation_required") });
+  }
+  if (bytes && new TextDecoder().decode(bytes) !== "adult=1") {
+    return response(400, { error: "invalid_request" });
+  }
+  const token = readSupabaseSession(request);
+  if (!token) return response(303, { location: enrollmentLocation(role, "google_session_required") });
+  let user;
+  try { user = await authenticatedUser(env, token, fetcher); }
+  catch { return response(303, { location: enrollmentLocation(role, "google_status_unavailable") }); }
+  if (!user) return response(303, { location: enrollmentLocation(role, "google_session_required") });
+
+  const ip = request.headers.get("CF-Connecting-IP");
+  if (!/^[0-9a-f:.]{3,64}$/i.test(ip ?? "")) {
+    return response(303, { location: enrollmentLocation(role, "service_unavailable") });
+  }
+  const rateKey = await crypto.subtle.importKey("raw", encoder.encode(env.AUTH_HMAC_SECRET),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", rateKey, encoder.encode(`supabase-enrollment-start:${ip}`)));
+  const subjectDigest = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  if (!await reserveAuthAttempt(env.DB, { action: "challenge_issue", subjectDigest, now, windowSeconds: 60, limit: 5 })) {
+    return response(303, { location: enrollmentLocation(role, "rate_limited") });
+  }
+
+  try {
+    const linked = await env.DB.prepare(`
+      SELECT registered.role FROM subscriber_google_identity AS identity
+      LEFT JOIN subscriber_registered_role AS registered ON registered.subscriber_id = identity.subscriber_id
+      WHERE identity.subject = ?1
+    `).bind(user.subject).first();
+    if (linked?.role && linked.role !== role) {
+      return response(303, { location: enrollmentLocation(role, "role_already_linked") });
+    }
+    const state = await createSessionSecret();
+    const nonce = (env.GOOGLE_ACCOUNT_ONLY_REGISTRATION === "true" ? adultRegistrationNoncePrefix : "") +
+      Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
+    const clear = googleFlowCookie("", 0);
+    return await completeGoogleCallback(env, {
+      subject: user.subject, email: user.email, state: state.token, nonce, role, verifiedAt: now,
+      clear, failed: reason => response(303, { location: enrollmentLocation(role,
+        reason === "account_unavailable" ? "account_unavailable" : "enrollment_unavailable") }),
+    });
+  } catch {
+    return response(303, { location: enrollmentLocation(role, "enrollment_unavailable") });
+  }
 }
 
 async function browseStatus(request, env, fetcher) {
@@ -422,6 +493,7 @@ export async function handleSupabaseGoogleAuth(request, env, {
   if (action === "browse/start") return browseStart(request, env, now);
   if (action === "browse/status") return browseStatus(request, env, fetcher);
   if (action === "browse/logout") return browseLogout(request, env, fetcher);
+  if (action === "enrollment/start") return enrollmentStart(request, env, now, fetcher);
   if (action === "start") return start(request, env, now);
   if (action === "callback") return callback(request, env, now, fetcher);
   return response(404, { error: "not_found" });

@@ -95,3 +95,20 @@ test("unknown endpoints are rejected", async () => {
   );
   assert.equal(response.status, 404);
 });
+
+test("Supabase mode routes enrollment status without requiring legacy Google OAuth secrets", async () => {
+  const configured = {
+    ...env,
+    SUPABASE_AUTH_ENABLED: "true",
+    GOOGLE_PENDING_ENROLLMENT_ENABLED: "true",
+    GOOGLE_REGISTRATION_REQUIRED: "true",
+    GOOGLE_ACCOUNT_ONLY_REGISTRATION: "true",
+    GOOGLE_REGISTRATION_SUBMISSION_ENABLED: "true",
+    GOOGLE_REGISTRATION_POLICY_VERSIONS: JSON.stringify({ terms: "terms-v1", privacy: "privacy-v1" }),
+    PAYMENTS_ENABLED: "false",
+    DELIVERY_ENABLED: "false",
+  };
+  const response = await worker.fetch(request("/api/auth/google/status"), configured);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).reason, "status_cookie");
+});

@@ -98,7 +98,8 @@ type GoogleStatus = {
   role?: RegistrationRole;
   canRestartEnrollment?: boolean;
   expiresIn: number;
-} | { state: "signed_out" };
+} | { state: "supabase_authenticated"; email: string }
+  | { state: "signed_out" };
 
 const googleFailureCodes = new Set([
   "access_denied", "account_unavailable", "adult_confirmation_required", "browser_cookie", "demo_tester_required", "embedded_browser",
@@ -121,6 +122,11 @@ const googleMessages = {
     signIn: "تسجيل الدخول باستخدام Google",
     disclosure: "يُستخدم تسجيل الدخول للمصادقة وتصفح المنتجات فقط. قد تحتفظ Supabase Auth بمعرّف Google والبريد الإلكتروني وحالة التحقق وبعض بيانات الملف الشخصي التي يرسلها Google. لن ينشئ هذا الإجراء عضوية أو ملف مشترك أو يطلب الهاتف أو مستندات الهوية أو بيانات الدفع.",
     adult: "أؤكد أن عمري 18 عاماً أو أكثر.",
+    continueEnrollment: "متابعة التسجيل بهذا الحساب",
+    ageRequired: "أكد استيفاء شرط العمر قبل متابعة التسجيل.",
+    roleConflict: "هذا الحساب مرتبط بعضوية بدور آخر. سجّل الدخول بالدور المسجل أو استخدم حساب Google آخر.",
+    sessionRequired: "انتهت جلسة Google. سجّل الدخول مرة أخرى للمتابعة.",
+    enrollmentUnavailable: "تعذر بدء التسجيل الآن. لم تُنشأ عضوية.",
     browse: "متابعة تصفح المنتجات",
     signOut: "تسجيل الخروج",
   },
@@ -135,6 +141,11 @@ const googleMessages = {
     signIn: "Sign in with Google",
     disclosure: "Sign-in is used only for authentication and product browsing. Supabase Auth may retain your Google ID, email, verification status, and profile fields Google provides. This does not create a SAFAQAT subscriber membership or profile, and does not request a phone number, identity documents, or payment details.",
     adult: "I confirm that I am 18 years of age or older.",
+    continueEnrollment: "Continue registration with this account",
+    ageRequired: "Confirm the age requirement before continuing enrollment.",
+    roleConflict: "This Google account is linked to a different membership role. Continue with its registered role or use another Google account.",
+    sessionRequired: "Your Google session has expired. Sign in again to continue.",
+    enrollmentUnavailable: "Registration can’t start right now. No membership was created.",
     browse: "Continue browsing products",
     signOut: "Sign out",
   },
@@ -201,7 +212,7 @@ export default function SafaqatLanding() {
   const googleCopy = googleMessages[language];
   const verifiedEmail = typeof googleStatus === "object" && googleStatus.state !== "signed_out" ? googleStatus.email : undefined;
   const canRestartEnrollment = googleEnabled && typeof googleStatus === "object" && googleStatus.state !== "signed_out" &&
-    googleStatus.canRestartEnrollment === true;
+    "canRestartEnrollment" in googleStatus && googleStatus.canRestartEnrollment === true;
   const direction = language === "ar" ? "rtl" : "ltr";
   const requestInstall = usePwaInstall(language);
 
@@ -232,6 +243,12 @@ export default function SafaqatLanding() {
         return;
       }
       if (initial && authIntent) setGoogleReturnTo(returnTo);
+      if (initial && params.get("enrollment_error")) {
+        const reason = params.get("enrollment_error");
+        setGoogleFailure(reason === "role_already_linked" ? "role_already_linked"
+          : reason === "google_session_required" ? "google_session_required"
+            : reason === "adult_confirmation_required" ? "adult_confirmation_required" : "enrollment_unavailable");
+      }
       if (initial && (authIntent || result === "failed" || result === "signed_in")) {
         setDialog({ google: true, title: "", description: "" });
       }
@@ -244,10 +261,20 @@ export default function SafaqatLanding() {
 
       try {
         const useBrowseAuth = browseAuth && !role;
-        const response = await fetch(useBrowseAuth ? "/api/auth/google/browse/status" : "/api/auth/google/status", {
+        let response = await fetch(useBrowseAuth ? "/api/auth/google/browse/status" : "/api/auth/google/status", {
           cache: "no-store", signal,
           ...(useBrowseAuth && result === "signed_in" && { headers: { "X-Safaqat-Auth-Return": "1" } }),
         });
+        if (!useBrowseAuth && role && !response.ok) {
+          const browseResponse = await fetch("/api/auth/google/browse/status", { cache: "no-store", signal });
+          if (browseResponse.ok) {
+            const browseStatus = await browseResponse.json();
+            if (browseStatus.state === "signed_in" && typeof browseStatus.email === "string") {
+              setGoogleStatus({ state: "supabase_authenticated", email: browseStatus.email });
+              return;
+            }
+          }
+        }
         if (!response.ok) {
           const { reason } = await response.json();
           if (!signal.aborted && result !== "failed") {
@@ -264,7 +291,8 @@ export default function SafaqatLanding() {
           setGoogleStatus(status);
           return;
         }
-        if (status.state === "signed_out" || !Number.isInteger(status.expiresIn) || status.expiresIn < 1 || status.expiresIn > 1800) {
+        if (status.state === "signed_out" || status.state === "supabase_authenticated" ||
+            !Number.isInteger(status.expiresIn) || status.expiresIn < 1 || status.expiresIn > 1800) {
           throw new Error("google_status_expired");
         }
         clearTimeout(expiry);
@@ -526,7 +554,26 @@ export default function SafaqatLanding() {
               {googleCopy.code} <code dir="ltr">{googleFailure}</code>
             </p>
           )}
-          {dialog?.registration && (
+          {dialog?.registration && typeof googleStatus === "object" && googleStatus.state === "supabase_authenticated" ? <>
+            <p>{googleCopy.signedIn} <bdi dir="ltr">{googleStatus.email}</bdi></p>
+            {googleFailure && <p role="status">{googleFailure === "role_already_linked" ? googleCopy.roleConflict
+              : googleFailure === "google_session_required" ? googleCopy.sessionRequired
+                : googleFailure === "adult_confirmation_required" ? googleCopy.ageRequired : googleCopy.enrollmentUnavailable}</p>}
+            <p>
+              <a href="/privacy/" target="_blank" rel="noopener noreferrer">{registrationMessages[language].privacy}</a>
+              {" · "}
+              <a href="/terms/" target="_blank" rel="noopener noreferrer">{registrationMessages[language].terms}</a>
+            </p>
+            <form className="safaqat-google-consent" method="post" action={`/api/auth/google/enrollment/start?role=${encodeURIComponent(dialog.registration)}`}>
+              {adultOnly && <label className="safaqat-google-age"><input type="checkbox" name="adult" value="1" required />{googleCopy.adult}</label>}
+              <button type="submit" className="safaqat-google-submit">{googleCopy.continueEnrollment}</button>
+            </form>
+            <div className="safaqat-google-session-actions">
+              <form method="post" action="/api/auth/google/browse/logout">
+                <button type="submit">{googleCopy.signOut}</button>
+              </form>
+            </div>
+          </> : dialog?.registration && (
             verifiedEmail && typeof googleStatus === "object" && googleStatus.state === "pending_enrollment" &&
               googleStatus.role === dialog.registration ?
               <RegistrationDraft key={verifiedEmail + ":" + dialog.registration} role={dialog.registration} language={language}>
