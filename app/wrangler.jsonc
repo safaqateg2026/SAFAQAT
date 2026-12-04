@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "safaqat-testing",
+  "pages_build_output_dir": "./out",
+  "compatibility_date": "2026-11-25",
+  "compatibility_flags": ["fetch_redirect_error"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "safaqat-testing",
+      "database_id": "cdfd5576-8f33-4b6b-b924-720c9ec7d073",
+      "migrations_dir": "../backend/migrations"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "PRIVATE_BUCKET", "bucket_name": "safaqat-private-testing" }
+  ],
+  "vars": {
+    "APP_ORIGIN": "https://safaqat-testing.pages.dev",
+    "ACCOUNTS_ENABLED": "true",
+    "NATIVE_AUTH_ENABLED": "true",
+    "NATIVE_AUTH_REGISTRATION_ENABLED": "false",
+    "NATIVE_AUTH_POLICY_VERSIONS": "{\"terms\":\"safaqat-native-account-terms-demo-draft-2026-12-04-v1\",\"privacy\":\"safaqat-native-account-privacy-demo-draft-2026-12-04-v1\"}",
+    "DEMO_DATA_RETENTION_ENABLED": "false",
+    "PENDING_REGISTRATION_ENABLED": "false",
+    "WHATSAPP_WEBHOOK_ENABLED": "false",
+    "DELIVERY_ENABLED": "false",
+    "MEMBERSHIP_READ_ENABLED": "true"
+  }
+}
