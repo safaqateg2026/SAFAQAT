@@ -1,8 +1,8 @@
 import { readOwnMembershipProgress } from "./membership.mjs";
 import { readOwnArchiveDocument } from "./archive.mjs";
 import { listInvoices, readInvoice } from "./invoices.mjs";
-import { clearSessionCookie, readSessionCookie } from "./sessionCookie.mjs";
-import { findActiveSession, revokeSession } from "./sessions.mjs";
+import { clearNativeSessionCookie, readNativeSessionCookie } from "./nativeSessionCookie.mjs";
+import { findNativeSession, revokeNativeSession } from "./nativeSessions.mjs";
 
 function json(status, body, headers = {}) {
   return Response.json(body, {
@@ -45,25 +45,32 @@ export function createAccountApi({ database, privateBucket, origin, clock, invoi
     if (request.method !== method) return json(405, { error: "method_not_allowed" }, { Allow: method });
     if (logout && request.headers.get("Origin") !== origin) return json(403, { error: "origin_required" });
 
-    const token = readSessionCookie(request.headers.get("Cookie"));
+    const token = readNativeSessionCookie(request.headers.get("Cookie"));
     const now = clock();
-    const actor = await findActiveSession(database, token, now);
+    const actor = await findNativeSession(database, token, now);
     if (!actor) return json(401, { error: "authentication_required" });
 
     if (logout) {
-      await revokeSession(database, token, now);
+      await revokeNativeSession(database, token, now);
       return new Response(null, { status: 204, headers: {
-        "Cache-Control": "private, no-store", "Set-Cookie": clearSessionCookie(),
+        "Cache-Control": "private, no-store", "Set-Cookie": clearNativeSessionCookie(),
       } });
     }
+    const member = actor.subscriberId && actor.memberState === "active" && actor.memberRole
+      ? { ...actor, role: actor.memberRole, registeredRole: actor.memberRole }
+      : null;
     if (membership) {
       if (url.search) return json(400, { error: "invalid_query" });
-      const progress = await readOwnMembershipProgress(database, actor);
+      if (!member) return notFound();
+      const progress = await readOwnMembershipProgress(database, member);
       return progress ? json(200, progress) : notFound();
     }
     if (path === "/api/account/session") {
-      return json(200, { role: actor.role, registeredRole: actor.registeredRole ?? actor.role, expiresAt: actor.expiresAt });
+      return json(200, member
+        ? { state: "member", role: member.role, registeredRole: member.registeredRole, expiresAt: actor.expiresAt }
+        : { state: "account_only", preferredRole: actor.preferredRole, email: actor.email, expiresAt: actor.expiresAt });
     }
+    if (!member) return notFound();
     if (document) {
       if (!privateBucket) return notFound();
       return (await readOwnArchiveDocument(database, privateBucket, { token, documentId: document[1], clock })) ?? notFound();
@@ -76,7 +83,7 @@ export function createAccountApi({ database, privateBucket, origin, clock, invoi
     if (invoice) {
       const afterLine = pageNumber(url.searchParams, "afterLine", 0, Number.MAX_SAFE_INTEGER);
       if (afterLine === null) return json(400, { error: "invalid_page" });
-      const result = await readInvoice(database, actor, invoice[1], { visibleFrom, limit, afterLine });
+      const result = await readInvoice(database, member, invoice[1], { visibleFrom, limit, afterLine });
       return result ? json(200, result) : notFound();
     }
 
@@ -87,6 +94,6 @@ export function createAccountApi({ database, privateBucket, origin, clock, invoi
       return json(400, { error: "invalid_page" });
     }
     const after = invoiceId === null ? null : { completedAt, invoiceId };
-    return json(200, await listInvoices(database, actor, { visibleFrom, limit, after }));
+    return json(200, await listInvoices(database, member, { visibleFrom, limit, after }));
   };
 }

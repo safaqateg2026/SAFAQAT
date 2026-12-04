@@ -19,7 +19,7 @@ const startupEntryScript = `(() => {
     new URL(document.referrer).origin === location.origin;
   const params = new URLSearchParams(location.search);
   const roles = ["merchant", "supplier", "courier", "consumer", "sales_representative", "factory"];
-  const registration = roles.includes(params.get("registration")) || params.has("google") || params.get("auth") === "google";
+  const registration = roles.includes(params.get("registration"));
   if (location.pathname !== "/" || entry?.type === "back_forward" || internal || registration) {
     document.documentElement.setAttribute("data-safaqat-skip-startup", "");
   }

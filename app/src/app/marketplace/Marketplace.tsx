@@ -11,6 +11,7 @@ import { memo, Suspense, useCallback, useEffect, useRef, useState, type ReactNod
 import { categories, copy, labels, products, roles, type Language, type Product, type Section } from "./content";
 import Selection from "./Selection";
 import { useMarketplaceAuth } from "./MarketplaceAuthProvider";
+import NativeAccountActions from "./NativeAccountActions";
 import "./marketplace.css";
 
 const CoverageMap = dynamic(() => import("./CoverageMap"), { loading: () => <div className="mp-map mp-map-reserved" aria-hidden="true" /> });
@@ -260,10 +261,10 @@ export default function Marketplace({ section, governorates }: { section: View; 
         {roles.map(role => <Link prefetch={false} className="mp-row mp-panel" key={role.name[1]} href={href(role.section)}>
           <span className="mp-icon"><Icon name={role.icon} /></span><span><strong>{t(role.name)}</strong><small>{t(role.description)}</small></span><Icon name="chev" />
         </Link>)}
-        <a className="mp-row mp-panel" href="/?registration=sales_representative">
+        <a className="mp-row mp-panel" href="/auth/?mode=register&role=sales_representative">
           <span className="mp-icon"><Icon name="team" /></span><strong>{lang === "ar" ? "تسجيل مندوب مبيعات شركات" : "Sales representative registration"}</strong><Icon name="chev" />
         </a>
-        <a className="mp-row mp-panel" href="/?registration=factory">
+        <a className="mp-row mp-panel" href="/auth/?mode=register&role=factory">
           <span className="mp-icon"><Icon name="store" /></span><strong>{lang === "ar" ? "تسجيل مصنع" : "Factory registration"}</strong><Icon name="chev" />
         </a>
       </div></>;
@@ -271,23 +272,19 @@ export default function Marketplace({ section, governorates }: { section: View; 
     default: {
       const accessPanel = <section className="mp-panel mp-empty mp-private" data-access={session}>
         <Icon name={session === "member" ? navigation.find(([view]) => view === section)?.[1] ?? "box" : "lock"} />
-        {session === "google_only" ? <>
-          <p>{t(copy.googleOnly)}</p>
+        {session === "account_only" ? <>
+          <p>{t(copy.accountOnly)}</p>
           <p><bdi dir="ltr">{auth.email}</bdi></p>
-          <p>{t(auth.enrollmentEnabled ? copy.chooseRole : copy.enrollmentDisabled)}</p>
-          {auth.enrollmentEnabled && <a className="mp-gold" href="/">{t(copy.chooseRoleButton)}</a>}
-          <form method="post" action="/api/auth/google/browse/logout">
-            <button className="mp-text" type="submit">{t(copy.signOut)}</button>
-          </form>
+          <NativeAccountActions language={lang} />
         </> : <>
           <p>{t(session === "loading" ? copy.session : session === "member" ? copy.empty : session === "unavailable" ? copy.authUnavailable : copy.private)}</p>
-          {session === "guest" && auth.googleEnabled && <Link prefetch={false} className="mp-gold"
-            href={"/?auth=google&return_to=" + encodeURIComponent(href(section))}>{t(copy.signIn)}</Link>}
+          {session === "guest" && auth.nativeEnabled && <Link prefetch={false} className="mp-gold"
+            href={"/auth/?mode=login&return_to=" + encodeURIComponent(href(section))}>{t(copy.signIn)}</Link>}
           {session === "unavailable" && <button className="mp-text" type="button" onClick={() => void auth.refresh()}>{t(copy.tryAgain)}</button>}
         </>}
       </section>;
       body = section === "account" && session === "member"
-        ? <MembershipUpgradePath language={lang}>{accessPanel}</MembershipUpgradePath>
+        ? <MembershipUpgradePath language={lang}>{accessPanel}<NativeAccountActions language={lang} /></MembershipUpgradePath>
         : accessPanel;
     }
   }

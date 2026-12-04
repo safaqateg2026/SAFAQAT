@@ -3,66 +3,56 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 type MarketplaceSession =
-  | { state: "loading" | "guest" | "unavailable"; googleEnabled: boolean; enrollmentEnabled: boolean }
-  | { state: "google_only"; email: string; googleEnabled: true; enrollmentEnabled: boolean }
-  | { state: "member"; role: string; googleEnabled: boolean; enrollmentEnabled: boolean };
+  | { state: "loading" | "guest" | "unavailable"; nativeEnabled: boolean; registrationEnabled: boolean }
+  | { state: "account_only"; email: string; preferredRole: string; nativeEnabled: true; registrationEnabled: boolean }
+  | { state: "member"; role: string; nativeEnabled: true; registrationEnabled: boolean };
 
 type AuthContextValue = MarketplaceSession & { refresh: () => Promise<void> };
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function MarketplaceAuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<MarketplaceSession>({
-    state: "loading", googleEnabled: false, enrollmentEnabled: false,
+    state: "loading", nativeEnabled: false, registrationEnabled: false,
   });
 
   const refresh = useCallback(async () => {
     const controller = new AbortController();
     try {
-      const [configResponse, googleResponse, accountResponse] = await Promise.all([
-        fetch("/api/auth/google/config", { cache: "no-store", credentials: "same-origin", signal: controller.signal }),
-        fetch("/api/auth/google/browse/status", { cache: "no-store", credentials: "same-origin", signal: controller.signal }),
-        fetch("/api/account/session", { cache: "no-store", credentials: "same-origin", signal: controller.signal }),
+      const [configResponse, statusResponse] = await Promise.all([
+        fetch("/api/auth/native/config", { cache: "no-store", credentials: "same-origin", signal: controller.signal }),
+        fetch("/api/auth/native/status", { cache: "no-store", credentials: "same-origin", signal: controller.signal }),
       ]);
-      if (!configResponse.ok) {
-        setSession({ state: "unavailable", googleEnabled: false, enrollmentEnabled: false });
+      if (!configResponse.ok || !statusResponse.ok) {
+        setSession({ state: "unavailable", nativeEnabled: false, registrationEnabled: false });
         return;
       }
       const config = await configResponse.json();
-      const googleEnabled = config.googleSignInEnabled === true;
-      const enrollmentEnabled = config.enrollmentEnabled === true;
-      if (accountResponse.ok) {
-        const account = await accountResponse.json();
-        if (typeof account.role === "string" && Number.isFinite(account.expiresAt) && account.expiresAt * 1000 > Date.now()) {
-          setSession({ state: "member", role: account.role, googleEnabled, enrollmentEnabled });
-          return;
-        }
-      }
-      if (googleResponse.ok) {
-        const google = await googleResponse.json();
-        if (google.state === "signed_in" && typeof google.email === "string") {
-          setSession({ state: "google_only", email: google.email, googleEnabled: true, enrollmentEnabled });
-          return;
-        }
-        if (google.state === "signed_out") {
-          setSession({ state: "guest", googleEnabled, enrollmentEnabled });
-          return;
-        }
-      }
-      if (accountResponse.status === 401) {
-        setSession({ state: "guest", googleEnabled, enrollmentEnabled });
+      const status = await statusResponse.json();
+      const nativeEnabled = config.enabled === true;
+      const registrationEnabled = config.registrationEnabled === true;
+      if (status.state === "member" && typeof status.role === "string") {
+        setSession({ state: "member", role: status.role, nativeEnabled: true, registrationEnabled });
         return;
       }
-      setSession({ state: "unavailable", googleEnabled, enrollmentEnabled });
-    } catch {
-      if (!controller.signal.aborted) {
-        setSession(current => current.state === "loading"
-          ? { state: "unavailable", googleEnabled: current.googleEnabled, enrollmentEnabled: current.enrollmentEnabled }
-          : current);
+      if (status.state === "account_only" && typeof status.email === "string" && typeof status.preferredRole === "string") {
+        setSession({ state: "account_only", email: status.email, preferredRole: status.preferredRole, nativeEnabled: true, registrationEnabled });
+        return;
       }
+      if (status.state === "signed_out") {
+        setSession({ state: "guest", nativeEnabled, registrationEnabled });
+        return;
+      }
+      setSession({ state: "unavailable", nativeEnabled, registrationEnabled });
+    } catch {
+      if (!controller.signal.aborted) setSession(current => current.state === "loading"
+        ? { state: "unavailable", nativeEnabled: current.nativeEnabled, registrationEnabled: current.registrationEnabled }
+        : current);
     }
   }, []);
 
   useEffect(() => {
+    // Initial session restoration is asynchronous external synchronization.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
     const recheck = () => { if (document.visibilityState === "visible") void refresh(); };
     const restore = () => { void refresh(); };

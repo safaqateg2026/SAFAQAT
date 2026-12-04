@@ -15,20 +15,12 @@ bucket_name = "safaqat-private-testing"
 
 [vars]
 APP_ORIGIN = "https://safaqat-testing.pages.dev"
-GOOGLE_AUTH_ENABLED = "true"
-SUPABASE_AUTH_ENABLED = "true"
-SUPABASE_URL = "https://yeahyeyvzohofocpberr.supabase.co"
-SUPABASE_PUBLISHABLE_KEY = "sb_publishable_d0KY-sgXq2HIZjae_rnZ_A_tMSF-NCF"
-GOOGLE_PENDING_ENROLLMENT_ENABLED = "true"
-GOOGLE_REGISTRATION_REQUIRED = "true"
-GOOGLE_ENROLLMENT_RESTART_ENABLED = "true"
-GOOGLE_RESTART_TESTER_EMAIL_SHA256 = "30f05e8e56d28c6890c01b8419e5938ca6f01089123d0705efb3c12c736abbb9"
 ACCOUNTS_ENABLED = "true"
-GOOGLE_ACCOUNT_ONLY_REGISTRATION = "true"
-# Owner-review draft identifiers only. Submission stays disabled until these texts
-# and the related data-handling decisions are approved and published.
-GOOGLE_REGISTRATION_SUBMISSION_ENABLED = "false"
-GOOGLE_REGISTRATION_POLICY_VERSIONS = "{\"terms\":\"safaqat-account-terms-demo-review-2026-12-04-v1\",\"privacy\":\"safaqat-account-privacy-demo-review-2026-12-04-v1\"}"
+NATIVE_AUTH_ENABLED = "true"
+# Registration remains off while DEMO policy drafts and mandatory Egyptian data
+# protection requirements are unresolved. Validation uses synthetic accounts.
+NATIVE_AUTH_REGISTRATION_ENABLED = "false"
+NATIVE_AUTH_POLICY_VERSIONS = "{\"terms\":\"safaqat-native-account-terms-demo-draft-2026-12-04-v1\",\"privacy\":\"safaqat-native-account-privacy-demo-draft-2026-12-04-v1\"}"
 DEMO_DATA_RETENTION_ENABLED = "false"
 PENDING_REGISTRATION_ENABLED = "false"
 WHATSAPP_WEBHOOK_ENABLED = "false"

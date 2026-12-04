@@ -31,11 +31,11 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || event.request.method !== "GET") return;
   if (url.pathname.startsWith("/owner/") || url.pathname.startsWith("/api/owner/")) return;
-  if (url.pathname.startsWith("/api/auth/google/") ||
+  if (url.pathname.startsWith("/api/auth/native/") || url.pathname.startsWith("/auth/") ||
       url.pathname === "/confirm-phone/" || url.pathname === "/owner-registration-test/" ||
       url.searchParams.has("code") || url.searchParams.has("error") ||
       url.searchParams.has("owner-test") || url.searchParams.has("registration") ||
-      url.searchParams.has("google")) return;
+      url.searchParams.has("auth")) return;
   if (url.pathname === SPLASH && !url.search) {
     event.respondWith(caches.open(CACHE).then(async (cache) =>
       (await cache.match(SPLASH)) || fetch(event.request)));

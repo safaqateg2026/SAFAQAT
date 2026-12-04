@@ -1,4 +1,5 @@
-import { digestSessionToken, findActiveSession } from "./sessions.mjs";
+import { digestSessionToken } from "./sessions.mjs";
+import { findNativeSession } from "./nativeSessions.mjs";
 
 // Use only a private R2 binding. No URL or object key is returned to the
 // browser. The route should return a generic 404 for every null result.
@@ -6,14 +7,15 @@ export async function readOwnArchiveDocument(database, privateBucket, {
   token, documentId, clock,
 }) {
   if (!privateBucket || typeof documentId !== "string" || !documentId || documentId.length > 128) return null;
-  const account = await findActiveSession(database, token, clock());
-  if (!account || !/^[a-z0-9_-]{1,128}$/i.test(account.subscriberId)) return null;
+  const account = await findNativeSession(database, token, clock());
+  if (!account || account.memberState !== "active" || !account.subscriberId ||
+      !/^[a-z0-9_-]{1,128}$/i.test(account.subscriberId)) return null;
 
   const document = await database.prepare(`
     SELECT object_key AS objectKey FROM subscriber_archive_document WHERE id = ?1 AND subscriber_id = ?2
   `).bind(documentId, account.subscriberId).first();
   if (!document || !/^[0-9a-f]{64}$/.test(document.objectKey)) return null;
-  const object = await privateBucket.get(`${account.role}/${account.subscriberId}/${document.objectKey}`);
+  const object = await privateBucket.get(`${account.memberRole}/${account.subscriberId}/${document.objectKey}`);
   if (!object?.body) return null;
 
   const now = clock();
@@ -21,7 +23,9 @@ export async function readOwnArchiveDocument(database, privateBucket, {
     const access = await database.prepare(`
       INSERT INTO subscriber_audit_event (id, subscriber_id, actor_type, actor_id, event_type, occurred_at)
       SELECT ?1, account.id, 'subscriber', account.id, 'document_accessed', ?3
-      FROM subscriber AS account JOIN subscriber_session AS session ON session.subscriber_id = account.id
+      FROM subscriber AS account
+      JOIN subscriber_native_account AS native ON native.subscriber_id = account.id AND native.account_state = 'active'
+      JOIN subscriber_native_session AS session ON session.account_id = native.id
       JOIN subscriber_archive_document AS document ON document.subscriber_id = account.id
       WHERE account.id = ?2 AND account.state = 'active' AND session.token_digest = ?4
         AND session.issued_at <= ?3 AND session.expires_at > ?3 AND session.revoked_at IS NULL
