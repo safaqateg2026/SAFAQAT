@@ -211,6 +211,8 @@ export async function handleNativeAuthentication(request, env, {
     if (request.method !== "POST") return response(405, { error: "method_not_allowed" });
     if (!safeOrigin(request, env)) return response(403, { error: "origin_required" });
     if (!nativeRegistrationEnabled(env)) return response(503, { error: "registration_unavailable" });
+    let stage = "parse_request";
+    try {
     const input = await readBody(request);
     if (!exactFields(input, ["fullName", "email", "password", "confirmPassword", "role", "termsAccepted", "privacyAcknowledged", "ageEligible", "termsVersion", "privacyVersion"])) {
       return response(400, { error: "invalid_registration" });
@@ -222,30 +224,44 @@ export async function handleNativeAuthentication(request, env, {
       input.termsVersion !== versions.terms || input.privacyVersion !== versions.privacy) {
       return response(400, { error: "invalid_registration" });
     }
+    stage = "rate_limit";
     const permitted = await reserve(env, "challenge_issue", ["ip", trustedIp(request)], now, 3600, 20) &&
       await reserve(env, "challenge_issue", ["email", email], now, 3600, 3);
     if (!permitted) return response(429, { error: "try_later" });
 
+    stage = "password_hash";
     const digest = await passwordHash(input.password);
     const accountId = crypto.randomUUID();
+    stage = "account_insert";
     const account = await env.DB.prepare(`INSERT INTO subscriber_native_account
       (id, email, full_name, password_hash, account_state, preferred_role, terms_version, privacy_version, age_eligible, accepted_at, created_at, password_changed_at)
       VALUES (?1, ?2, ?3, ?4, 'pending_email', ?5, ?6, ?7, 1, ?8, ?8, ?8)
       ON CONFLICT(email) DO NOTHING RETURNING id`)
       .bind(accountId, email, input.fullName.trim(), digest, input.role, versions.terms, versions.privacy, now).first();
     if (account) {
+      stage = "confirmation_challenge";
       const token = await issueChallenge(env.DB, accountId, "confirm_email", now);
+      stage = "confirmation_delivery";
       await sendLink(env, email, "confirm_email", token, delivery);
     } else {
+      stage = "pending_account_lookup";
       const pending = await env.DB.prepare(`SELECT id, account_state FROM subscriber_native_account
         WHERE lower(email) = ?1 AND account_state IN ('pending_email', 'migration_pending')`).bind(email).first();
       if (pending) {
         const purpose = pending.account_state === "migration_pending" ? "migration" : "confirm_email";
+        stage = "confirmation_challenge";
         const token = await issueChallenge(env.DB, pending.id, purpose, now);
+        stage = "confirmation_delivery";
         await sendLink(env, email, purpose, token, delivery);
       }
     }
     return response(202, { state: "instructions_if_eligible" });
+    } catch (error) {
+      console.error("safaqat_native_registration_failure", {
+        stage, kind: error instanceof Error ? error.name : "unknown",
+      });
+      throw error;
+    }
   }
 
   if (path === "/api/auth/native/login") {
