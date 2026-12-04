@@ -17,10 +17,9 @@ bucket_name = "safaqat-private-testing"
 APP_ORIGIN = "https://safaqat-testing.pages.dev"
 ACCOUNTS_ENABLED = "true"
 NATIVE_AUTH_ENABLED = "true"
-# Registration remains off while DEMO policy drafts and mandatory Egyptian data
-# protection requirements are unresolved. Validation uses synthetic accounts.
+# Public enrollment stays off until Egyptian data-protection licensing,
+# required privacy mechanism approvals, and applicable transfer permits are verified.
 NATIVE_AUTH_REGISTRATION_ENABLED = "false"
-NATIVE_AUTH_OWNER_TEST_ENABLED = "true"
 NATIVE_AUTH_POLICY_VERSIONS = "{\"terms\":\"safaqat-native-account-terms-demo-draft-2026-12-04-v1\",\"privacy\":\"safaqat-native-account-privacy-demo-draft-2026-12-04-v1\"}"
 DEMO_DATA_RETENTION_ENABLED = "false"
 PENDING_REGISTRATION_ENABLED = "false"

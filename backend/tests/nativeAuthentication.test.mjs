@@ -147,50 +147,37 @@ test("registration refuses stale versions and cross-origin requests", async () =
   } finally { sqlite.close(); }
 });
 
-test("DEMO owner test mode requires an active MFA-verified owner session", async () => {
+test("DEMO customer registration is public when enabled and remains flag-controlled", async () => {
   const { sqlite, d1 } = await createDatabase();
   const now = 1_800_000_000;
   const env = {
     APP_ORIGIN: "https://safaqat-testing.pages.dev", DB: d1, AUTH_HMAC_SECRET: "a".repeat(64),
     PHONE_EMAIL_CODE_HMAC_SECRET: "b".repeat(64), GMAIL_APP_PASSWORD: "x".repeat(20),
-    NATIVE_AUTH_ENABLED: "true", NATIVE_AUTH_REGISTRATION_ENABLED: "false",
-    NATIVE_AUTH_OWNER_TEST_ENABLED: "true", NATIVE_AUTH_POLICY_VERSIONS: JSON.stringify(versions),
+    NATIVE_AUTH_ENABLED: "true", NATIVE_AUTH_REGISTRATION_ENABLED: "true",
+    NATIVE_AUTH_POLICY_VERSIONS: JSON.stringify(versions),
   };
   const form = {
-    fullName: "Owner Test Synthetic", email: "owner-test@example.test", password: "test-password-123",
+    fullName: "Public Test Synthetic", email: "public-test@example.test", password: "test-password-123",
     confirmPassword: "test-password-123", role: "consumer", termsAccepted: true, privacyAcknowledged: true,
     ageEligible: true, termsVersion: versions.terms, privacyVersion: versions.privacy,
   };
-  const call = (path, { method = "GET", body, cookie } = {}) => {
+  const call = (path, { method = "GET", body, enabled = true } = {}) => {
     const headers = new Headers({ Origin: env.APP_ORIGIN });
     if (body) headers.set("Content-Type", "application/json");
-    if (cookie) headers.set("Cookie", cookie);
     return handleNativeAuthentication(new Request(`${env.APP_ORIGIN}${path}`, {
       method, headers, ...(body && { body: JSON.stringify(body) }),
-    }), env, { clock: () => now, delivery: async () => true });
+    }), { ...env, NATIVE_AUTH_REGISTRATION_ENABLED: enabled ? "true" : "false" },
+    { clock: () => now, delivery: async () => true });
   };
 
   try {
-    assert.equal((await (await call("/api/auth/native/config")).json()).registrationEnabled, false);
-    assert.equal((await call("/api/auth/native/register", { method: "POST", body: form })).status, 503);
-    assert.equal(sqlite.prepare("SELECT count(*) AS count FROM subscriber_native_account").get().count, 0);
-
-    sqlite.prepare(`INSERT INTO administrator_owner
-      (administrator_id, membership_number, email, email_verified_at, mfa_secret_ciphertext, mfa_secret_iv,
-       mfa_secret_salt, mfa_last_step, smtp_test_enabled, smtp_test_expires_at, created_at)
-      VALUES ('000000', '000000', 'safaqat.eg2026@gmail.com', 1, ?, ?, ?, 0, 0, NULL, 1)`)
-      .run("x".repeat(32), "0".repeat(24), "0".repeat(32));
-    sqlite.prepare("UPDATE administrator_owner_mfa_state SET rotation_required = 0, rotated_at = ?1 WHERE administrator_id = '000000'").run(now);
-    const ownerToken = "c".repeat(64);
-    const ownerDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ownerToken)));
-    const digestHex = Array.from(ownerDigest, byte => byte.toString(16).padStart(2, "0")).join("");
-    sqlite.prepare(`INSERT INTO administrator_owner_session
-      (token_digest, administrator_id, issued_at, mfa_verified_at, expires_at)
-      VALUES (?1, '000000', ?2, ?2, ?3)`).run(digestHex, now, now + 3600);
-    const ownerCookie = `__Host-safaqat_owner_session=${ownerToken}; Path=/; Secure; HttpOnly; SameSite=Strict`;
-
-    assert.equal((await (await call("/api/auth/native/config", { cookie: ownerCookie })).json()).registrationEnabled, true);
-    assert.equal((await call("/api/auth/native/register", { method: "POST", body: form, cookie: ownerCookie })).status, 202);
+    assert.equal((await (await call("/api/auth/native/config")).json()).registrationEnabled, true);
+    assert.equal((await call("/api/auth/native/register", { method: "POST", body: form })).status, 202);
+    assert.equal(sqlite.prepare("SELECT count(*) AS count FROM subscriber_native_account").get().count, 1);
+    assert.equal((await (await call("/api/auth/native/config", { enabled: false })).json()).registrationEnabled, false);
+    assert.equal((await call("/api/auth/native/register", {
+      method: "POST", body: { ...form, email: "blocked@example.test" }, enabled: false,
+    })).status, 503);
     assert.equal(sqlite.prepare("SELECT count(*) AS count FROM subscriber_native_account").get().count, 1);
   } finally { sqlite.close(); }
 });

@@ -20,7 +20,6 @@
     "ACCOUNTS_ENABLED": "true",
     "NATIVE_AUTH_ENABLED": "true",
     "NATIVE_AUTH_REGISTRATION_ENABLED": "false",
-    "NATIVE_AUTH_OWNER_TEST_ENABLED": "true",
     "NATIVE_AUTH_POLICY_VERSIONS": "{\"terms\":\"safaqat-native-account-terms-demo-draft-2026-12-04-v1\",\"privacy\":\"safaqat-native-account-privacy-demo-draft-2026-12-04-v1\"}",
     "DEMO_DATA_RETENTION_ENABLED": "false",
     "PENDING_REGISTRATION_ENABLED": "false",
