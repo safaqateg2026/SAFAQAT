@@ -240,7 +240,7 @@ test("browse callback classifies server-side Supabase transport failures without
   assert.deepEqual(diagnostics.find(([event]) => event === "safaqat_demo_google_pkce_exchange_failed"), [
     "safaqat_demo_google_pkce_exchange_failed", {
       stage: "worker_fetch_transport", reason: "transport", exceptionClass: "TypeError",
-      transportClass: "dns", networkCode: "EAI_AGAIN",
+      transportClass: "dns", messageClass: "unclassified", causeClass: "Error", networkCode: "EAI_AGAIN",
     },
   ]);
   assert.equal(JSON.stringify(diagnostics).includes("private"), false);

@@ -76,11 +76,25 @@ function classifyFetchFailure(error) {
   if (/^(etimedout|und_err_connect_timeout)/i.test(causeCode) || /timed? ?out/.test(message)) return "timeout";
   if (/^(cert_|err_tls|err_ssl)/i.test(causeCode) || /certificate|tls|ssl/.test(message)) return "tls";
   if (/redirect mode.*error|redirected response/.test(message)) return "redirect";
+  if (/fetch failed|failed to fetch|network error/.test(message)) return "fetch_failed";
   return "unknown_transport";
 }
 
 function safeExceptionClass(error) {
   return ["TypeError", "AbortError", "Error"].includes(error?.name) ? error.name : "Other";
+}
+
+function safeMessageClass(error) {
+  const message = typeof error?.message === "string" ? error.message.toLowerCase() : "";
+  if (!message) return "empty";
+  if (/redirect mode.*error|redirected response/.test(message)) return "redirect_rejected";
+  if (/fetch failed|failed to fetch|network error/.test(message)) return "fetch_failed";
+  if (/invalid url|unsupported protocol|invalid scheme/.test(message)) return "invalid_url";
+  if (/dns|resolve|lookup/.test(message)) return "dns";
+  if (/timed? ?out|timeout/.test(message)) return "timeout";
+  if (/connection|socket/.test(message)) return "connection";
+  if (/certificate|tls|ssl/.test(message)) return "tls";
+  return "unclassified";
 }
 
 async function start(request, env, now) {
@@ -304,11 +318,12 @@ async function callback(request, env, now, fetcher) {
     tokenResponse = await result.json();
   } catch (error) {
     const networkCode = typeof error?.cause?.code === "string" &&
-      /^(EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT)$/.test(error.cause.code)
+      /^(?:E[A-Z0-9_]{2,63}|UND_ERR_[A-Z0-9_]{2,63}|ERR_[A-Z0-9_]{2,63})$/.test(error.cause.code)
       ? error.cause.code : undefined;
     console.warn("safaqat_demo_google_pkce_exchange_failed", {
       stage: "worker_fetch_transport", reason: "transport",
       exceptionClass: safeExceptionClass(error), transportClass: classifyFetchFailure(error),
+      messageClass: safeMessageClass(error), causeClass: safeExceptionClass(error?.cause),
       ...(networkCode && { networkCode }),
     });
     return failure("supabase_exchange");
