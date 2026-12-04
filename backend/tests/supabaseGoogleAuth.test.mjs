@@ -198,7 +198,50 @@ test("browse callback reports a safe PKCE exchange stage code", async t => {
   assert.equal(new URL(callback.headers.get("Location"), origin).searchParams.get("reason"), "supabase_exchange");
   assert.ok(callback.headers.getSetCookie().some(value => value.startsWith("__Host-safaqat_google_flow=") && value.includes("Max-Age=0")));
   assert.deepEqual(diagnostics.find(([event]) => event === "safaqat_demo_google_pkce_exchange_failed"), [
-    "safaqat_demo_google_pkce_exchange_failed", { status: 400, providerCode: "bad_code_verifier" },
+    "safaqat_demo_google_pkce_exchange_failed", {
+      stage: "supabase_http_response", status: 400, providerCode: "bad_code_verifier",
+    },
   ]);
   assert.equal(JSON.stringify(diagnostics).includes("sensitive provider detail"), false);
+});
+
+test("browse callback classifies server-side Supabase transport failures without logging request data", async t => {
+  const { env } = setup(t);
+  const started = await handleSupabaseGoogleAuth(new Request(`${route}/browse/start`, {
+    method: "POST", headers: { Origin: origin, "CF-Connecting-IP": "192.0.2.10", "Content-Type": "application/x-www-form-urlencoded" },
+    body: "adult=1",
+  }), env, { clock: () => now });
+  const diagnostics = [];
+  const warn = console.warn;
+  const info = console.info;
+  console.warn = (...args) => diagnostics.push(args);
+  console.info = (...args) => diagnostics.push(args);
+  let callback;
+  try {
+    callback = await handleSupabaseGoogleAuth(new Request(`${route}/callback?code=synthetic-auth-code`, {
+      headers: { Cookie: cookie(started, "__Host-safaqat_google_flow=") },
+    }), env, {
+      clock: () => now,
+      fetcher: async () => { throw Object.assign(new TypeError("private transport detail"), {
+        cause: Object.assign(new Error("private cause"), { code: "EAI_AGAIN" }),
+      }); },
+    });
+  } finally {
+    console.warn = warn;
+    console.info = info;
+  }
+  assert.equal(new URL(callback.headers.get("Location"), origin).searchParams.get("reason"), "supabase_exchange");
+  assert.deepEqual(diagnostics.find(([event]) => event === "safaqat_demo_google_pkce_exchange_started"), [
+    "safaqat_demo_google_pkce_exchange_started", {
+      execution: "worker_server_fetch", method: "POST", target: "supabase_auth_token",
+      verifierLength: 64, verifierValid: true,
+    },
+  ]);
+  assert.deepEqual(diagnostics.find(([event]) => event === "safaqat_demo_google_pkce_exchange_failed"), [
+    "safaqat_demo_google_pkce_exchange_failed", {
+      stage: "worker_fetch_transport", reason: "transport", exceptionClass: "TypeError",
+      transportClass: "dns", networkCode: "EAI_AGAIN",
+    },
+  ]);
+  assert.equal(JSON.stringify(diagnostics).includes("private"), false);
 });

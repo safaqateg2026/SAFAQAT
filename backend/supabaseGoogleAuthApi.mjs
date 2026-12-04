@@ -68,6 +68,21 @@ async function sanitizedSupabaseError(response) {
   return "unclassified";
 }
 
+function classifyFetchFailure(error) {
+  const causeCode = typeof error?.cause?.code === "string" ? error.cause.code : "";
+  const message = typeof error?.message === "string" ? error.message.toLowerCase() : "";
+  if (/^(eai_again|enotfound|dns_)/i.test(causeCode) || /name resolution|dns lookup/.test(message)) return "dns";
+  if (/^(econnrefused|econnreset|ehostunreach|enetunreach)/i.test(causeCode) || /connection (refused|reset|closed)/.test(message)) return "connect";
+  if (/^(etimedout|und_err_connect_timeout)/i.test(causeCode) || /timed? ?out/.test(message)) return "timeout";
+  if (/^(cert_|err_tls|err_ssl)/i.test(causeCode) || /certificate|tls|ssl/.test(message)) return "tls";
+  if (/redirect mode.*error|redirected response/.test(message)) return "redirect";
+  return "unknown_transport";
+}
+
+function safeExceptionClass(error) {
+  return ["TypeError", "AbortError", "Error"].includes(error?.name) ? error.name : "Other";
+}
+
 async function start(request, env, now) {
   const url = new URL(request.url);
   if (request.method !== "POST" || request.headers.get("Origin") !== env.APP_ORIGIN) {
@@ -257,22 +272,45 @@ async function callback(request, env, now, fetcher) {
   }
   if (!flow) return failure("flow_expired");
 
+  const verifierValid = typeof flow.verifier === "string" && /^[A-Za-z0-9._~-]{43,128}$/.test(flow.verifier);
+  if (!verifierValid) {
+    console.warn("safaqat_demo_google_pkce_exchange_blocked", {
+      stage: "verifier_validation", verifierLength: typeof flow.verifier === "string" ? flow.verifier.length : 0,
+    });
+    return failure("supabase_exchange");
+  }
+
+  const tokenUrl = new URL("/auth/v1/token", env.SUPABASE_URL);
+  tokenUrl.searchParams.set("grant_type", "pkce");
+  console.info("safaqat_demo_google_pkce_exchange_started", {
+    execution: "worker_server_fetch", method: "POST", target: "supabase_auth_token",
+    verifierLength: flow.verifier.length, verifierValid: true,
+  });
+
   let tokenResponse;
   try {
-    const result = await fetcher(`${env.SUPABASE_URL}/auth/v1/token?grant_type=pkce`, {
+    const result = await fetcher(tokenUrl.href, {
       method: "POST", redirect: "error",
       headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ auth_code: code, code_verifier: flow.verifier }),
     });
     if (!result.ok) {
       console.warn("safaqat_demo_google_pkce_exchange_failed", {
-        status: result.status, providerCode: await sanitizedSupabaseError(result),
+        stage: "supabase_http_response", status: result.status,
+        providerCode: await sanitizedSupabaseError(result),
       });
       return failure("supabase_exchange");
     }
     tokenResponse = await result.json();
-  } catch {
-    console.warn("safaqat_demo_google_pkce_exchange_failed", { reason: "transport" });
+  } catch (error) {
+    const networkCode = typeof error?.cause?.code === "string" &&
+      /^(EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT)$/.test(error.cause.code)
+      ? error.cause.code : undefined;
+    console.warn("safaqat_demo_google_pkce_exchange_failed", {
+      stage: "worker_fetch_transport", reason: "transport",
+      exceptionClass: safeExceptionClass(error), transportClass: classifyFetchFailure(error),
+      ...(networkCode && { networkCode }),
+    });
     return failure("supabase_exchange");
   }
 
