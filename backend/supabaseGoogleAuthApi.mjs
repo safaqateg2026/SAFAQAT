@@ -97,6 +97,21 @@ function safeMessageClass(error) {
   return "unclassified";
 }
 
+function safeTransportDetail(error) {
+  let detail = typeof error?.message === "string" ? error.message : "";
+  if (!detail) return "empty";
+  detail = detail
+    .replace(/https?:\/\/[^\s"'<>]+/gi, "[url]")
+    .replace(/\b(?:bearer|basic)\s+[^\s,;]+/gi, "$1 [redacted]")
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[email]")
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[ip]")
+    .replace(/\b\d{8,}\b/g, "[redacted]")
+    .replace(/\b[A-Za-z0-9._~-]{32,}\b/g, "[redacted]")
+    .replace(/[^A-Za-z0-9_ .:/\[\]-]/g, " ")
+    .replace(/\s+/g, " ").trim().slice(0, 120);
+  return detail || "empty";
+}
+
 async function start(request, env, now) {
   const url = new URL(request.url);
   if (request.method !== "POST" || request.headers.get("Origin") !== env.APP_ORIGIN) {
@@ -324,6 +339,7 @@ async function callback(request, env, now, fetcher) {
       stage: "worker_fetch_transport", reason: "transport",
       exceptionClass: safeExceptionClass(error), transportClass: classifyFetchFailure(error),
       messageClass: safeMessageClass(error), causeClass: safeExceptionClass(error?.cause),
+      transportDetail: safeTransportDetail(error),
       ...(networkCode && { networkCode }),
     });
     return failure("supabase_exchange");
