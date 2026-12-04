@@ -1,6 +1,7 @@
 name = "safaqat-testing"
 pages_build_output_dir = "./out"
 compatibility_date = "2026-11-25"
+compatibility_flags = ["fetch_redirect_error"]
 
 [[d1_databases]]
 binding = "DB"
