@@ -21,11 +21,13 @@ function encodeMessage(value) {
   return base64(value).replace(/.{1,76}/g, "$&\r\n").trimEnd();
 }
 
-async function bounded(operation) {
+async function bounded(operation, deadline = Date.now() + 8000) {
   let timer;
   try {
+    const remaining = Math.min(8000, deadline - Date.now());
+    if (remaining <= 0) throw new Error("smtp_timeout");
     return await Promise.race([operation, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error("smtp_timeout")), 8000);
+      timer = setTimeout(() => reject(new Error("smtp_timeout")), remaining);
     })]);
   } finally { clearTimeout(timer); }
 }
@@ -35,19 +37,19 @@ async function connectSocket() {
   return connect({ hostname: "smtp.gmail.com", port: 465 }, { secureTransport: "on" });
 }
 
-function createProtocol(socket) {
+function createProtocol(socket, deadline) {
   const reader = socket.readable.getReader();
   const writer = socket.writable.getWriter();
   let buffer = "";
   const decoder = new TextDecoder();
   return {
-    async send(line) { await bounded(writer.write(encoder.encode(line + "\r\n"))); },
+    async send(line) { await bounded(writer.write(encoder.encode(line + "\r\n")), deadline); },
     async reply(expected) {
       let response = "";
       for (;;) {
         const end = buffer.indexOf("\r\n");
         if (end < 0) {
-          const { value, done } = await bounded(reader.read());
+          const { value, done } = await bounded(reader.read(), deadline);
           if (done) throw new Error("smtp_closed");
           buffer += decoder.decode(value, { stream: true });
           if (buffer.length + response.length > 16384) throw new Error("smtp_reply_too_large");
@@ -67,9 +69,9 @@ function createProtocol(socket) {
       }
       return { code, response };
     },
-    async close() {
-      try { await reader.cancel(); } catch { /* closed by peer */ }
-      try { await writer.close(); } catch { /* closed by peer */ }
+    close() {
+      try { void reader.cancel().catch(() => {}); } catch { /* closed by peer */ }
+      try { void writer.close().catch(() => {}); } catch { /* closed by peer */ }
       try { socket.close(); } catch { /* already closed */ }
     },
   };
@@ -80,7 +82,7 @@ export function gmailSmtpConfigured(env) {
     /^[a-fA-F0-9]{64}$/.test(env.PHONE_EMAIL_CODE_HMAC_SECRET ?? "");
 }
 
-export async function sendGmailSmtpMessage(env, { email, subject, text, html, messageId }, { socketConnector = connectSocket } = {}) {
+export async function sendGmailSmtpMessage(env, { email, subject, text, html, messageId }, { socketConnector = connectSocket, operationTimeoutMs = 8000 } = {}) {
   let origin;
   try { origin = new URL(env.APP_ORIGIN); } catch {
     logSmtpFailure("preflight", null, "smtp_configuration_invalid");
@@ -99,13 +101,14 @@ export async function sendGmailSmtpMessage(env, { email, subject, text, html, me
   let socket;
   let protocol;
   let stage = "connect";
+  const deadline = Date.now() + Math.max(1, Math.min(8000, operationTimeoutMs));
   try {
-    socket = await socketConnector();
-    protocol = createProtocol(socket);
+    socket = await bounded(socketConnector(), deadline);
+    protocol = createProtocol(socket, deadline);
     stage = "greeting";
     await protocol.reply([220]);
     stage = "ehlo_send";
-    await protocol.send("EHLO safaqat-59e.pages.dev");
+    await protocol.send(`EHLO ${origin.hostname}`);
     stage = "ehlo_reply";
     await protocol.reply([250]);
     stage = "auth_login_send";
@@ -152,7 +155,7 @@ export async function sendGmailSmtpMessage(env, { email, subject, text, html, me
       stage = "quit_send";
       await protocol.send("QUIT");
       stage = "quit_reply";
-      await protocol.reply([221]);
+      await bounded(protocol.reply([221]), deadline);
     } catch (error) {
       logSmtpFailure(stage, error, "smtp_quit_cleanup_failed_after_acceptance");
     }

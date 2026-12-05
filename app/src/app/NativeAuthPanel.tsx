@@ -22,6 +22,7 @@ const messages = {
     subscribe: "إنشاء الحساب", signIn: "تسجيل الدخول", register: "إنشاء حساب", switchLogin: "لديك حساب؟ تسجيل الدخول",
     switchRegister: "إنشاء حساب جديد", forgot: "نسيت كلمة المرور؟", sendReset: "إرسال رابط الاستعادة", wait: "جارٍ الإرسال…",
     confirmNotice: "إذا أمكن إنشاء الحساب، ستصلك رسالة تأكيد على البريد المدخل. افتح الرابط لإكمال التفعيل.",
+    resendConfirmation: "إعادة إرسال رسالة التأكيد",
     recoverNotice: "إذا كان البريد مرتبطًا بحساب، ستصلك تعليمات الاستعادة أو إعداد كلمة المرور.",
     loginError: "تعذر تسجيل الدخول بهذه البيانات.", genericError: "تعذر إكمال الطلب الآن. حاول لاحقًا.",
     mismatch: "كلمتا المرور غير متطابقتين.", passwordRule: "استخدم ٨ أحرف على الأقل.",
@@ -35,6 +36,7 @@ const messages = {
     subscribe: "Subscribe", signIn: "Sign in", register: "Create account", switchLogin: "Already have an account? Sign in",
     switchRegister: "Create a new account", forgot: "Forgot your password?", sendReset: "Send recovery link", wait: "Sending…",
     confirmNotice: "If the account can be created, a confirmation email will be sent to that address. Open its link to activate the account.",
+    resendConfirmation: "Resend confirmation email",
     recoverNotice: "If an account is associated with this address, recovery or password setup instructions will be sent.",
     loginError: "Those credentials could not be verified.", genericError: "The request could not be completed. Please try again later.",
     mismatch: "The passwords do not match.", passwordRule: "Use at least 8 characters.",
@@ -56,6 +58,8 @@ export default function NativeAuthPanel({ language, role, mode, returnTo, notice
   const [policyVersions, setPolicyVersions] = useState<PolicyVersions | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(notice ?? "");
+  const [confirmationPending, setConfirmationPending] = useState(false);
+  const [confirmationEmail, setConfirmationEmail] = useState("");
   const [selectedRole, setSelectedRole] = useState<NativeRole>(role ?? "consumer");
 
   useEffect(() => {
@@ -111,11 +115,28 @@ export default function NativeAuthPanel({ language, role, mode, returnTo, notice
           termsVersion: policyVersions.terms, privacyVersion: policyVersions.privacy,
         }),
       });
-      if (response.status === 202) setStatus(copy.confirmNotice);
-      else setStatus(response.status === 429 ? copy.genericError : copy.unavailable);
+      if (response.status === 202) { setConfirmationPending(true); setConfirmationEmail(email); setStatus(copy.confirmNotice); }
+      else if (response.status === 503) { setConfirmationPending(true); setConfirmationEmail(email); setStatus(copy.unavailable); }
+      else setStatus(copy.genericError);
     } catch {
       setStatus(copy.genericError);
     } finally { setBusy(false); }
+  }
+
+  async function resendConfirmation() {
+    if (busy) return;
+    const email = confirmationEmail;
+    if (!email) { setStatus(copy.genericError); return; }
+    setBusy(true);
+    try {
+      const response = await fetch("/api/auth/supabase/resend-confirmation", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      if (response.status === 202) setStatus(copy.confirmNotice);
+      else setStatus(copy.genericError);
+    } catch { setStatus(copy.genericError); }
+    finally { setBusy(false); }
   }
 
   const title = view === "register" ? copy.register : view === "login" ? copy.signIn : copy.forgot;
@@ -140,6 +161,7 @@ export default function NativeAuthPanel({ language, role, mode, returnTo, notice
       {view === "login" && <button type="button" className="safaqat-native-auth-link" onClick={() => { setView("recovery"); setStatus(""); }}>{copy.forgot}</button>}
       {view === "recovery" && <button type="button" className="safaqat-native-auth-link" onClick={() => { setView("login"); setStatus(""); }}>{copy.signIn}</button>}
       {view === "register" && <button type="button" className="safaqat-native-auth-link" onClick={() => { setView("login"); setStatus(""); }}>{copy.switchLogin}</button>}
+      {view === "register" && confirmationPending && <button type="button" className="safaqat-native-auth-link" disabled={busy} onClick={() => void resendConfirmation()}>{copy.resendConfirmation}</button>}
       {view === "login" && registrationEnabled && <button type="button" className="safaqat-native-auth-link" onClick={() => { setView("register"); setStatus(""); }}>{copy.switchRegister}</button>}
       <p className="safaqat-native-auth-status" role="status" aria-live="polite">{status}</p>
     </form>

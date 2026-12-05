@@ -73,6 +73,7 @@ export async function handleSupabaseEmailHook(request, env, {
       return json(400, { error: "unsupported_email_event" });
     }
     const recovery = action === "recovery";
+    const startedAt = Date.now();
     const subject = recovery ? "SAFAQAT | Reset your password" : action === "email_change" ? "SAFAQAT | Confirm your email change" : "SAFAQAT | Confirm your email address";
     const heading = recovery ? "Reset your SAFAQAT password" : action === "email_change" ? "Confirm your email change" : "Confirm your SAFAQAT account";
     const explanation = recovery
@@ -83,7 +84,12 @@ export async function handleSupabaseEmailHook(request, env, {
     const safeLink = escapeHtml(link);
     const text = `SAFAQAT\n\n${heading}\n${explanation}\n\n${link}\n\nThis link expires in one hour and can be used once.`;
     const html = `<!doctype html><html lang="en"><body style="margin:0;background:#21052f;color:#fff;font:16px/1.6 Arial,sans-serif"><main style="max-width:560px;margin:24px auto;padding:28px;background:#31004f;border:1px solid #ffdc63;border-radius:18px"><p style="color:#ffdc63;font-weight:bold;letter-spacing:.08em">SAFAQAT · صفقات</p><h1 style="font-size:24px">${safeHeading}</h1><p>${safeExplanation}</p><p style="margin:28px 0"><a href="${safeLink}" style="display:inline-block;padding:13px 22px;border-radius:999px;background:#ffdc63;color:#31004f;font-weight:bold;text-decoration:none">${recovery ? "Reset password" : "Confirm email"}</a></p><p style="color:#d9cde0;font-size:13px">This link expires in one hour and can be used once. Do not forward it.</p></main></body></html>`;
-    const sent = await mailer(env, { email, subject, text, html, messageId: crypto.randomUUID() });
+    const sent = await mailer(env, { email, subject, text, html, messageId: crypto.randomUUID() }, { operationTimeoutMs: 4200 });
+    console.info("safaqat_auth_email_delivery", {
+      action: recovery ? "recovery" : action === "email_change" ? "email_change" : "confirmation",
+      outcome: sent ? "accepted_by_smtp" : "failed",
+      durationMs: Math.min(60000, Math.max(0, Date.now() - startedAt)),
+    });
     if (!sent) return json(503, { error: "email_delivery_failed" });
     return json(200);
   } catch {

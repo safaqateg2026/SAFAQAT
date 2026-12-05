@@ -124,6 +124,29 @@ test("recovery stays enumeration-resistant and email confirmation establishes on
   assert.ok(cookie(verifiedLink));
 });
 
+test("confirmation resend is rate limited, enumeration resistant, and uses the signed hook path", async t => {
+  const { call, sql } = setup(t);
+  const requests = [];
+  const fetcher = async (url, init) => {
+    if (url.endsWith("/auth/v1/settings")) return authSettings();
+    requests.push({ url, init });
+    return new Response(null, { status: 200 });
+  };
+  const body = { email: "visitor@example.test" };
+  for (let n = 0; n < 3; n += 1) {
+    const response = await call("/api/auth/supabase/resend-confirmation", { method: "POST", body }, fetcher);
+    assert.equal(response.status, 202);
+    assert.deepEqual(await response.json(), { state: "confirmation_if_eligible" });
+  }
+  const limited = await call("/api/auth/supabase/resend-confirmation", { method: "POST", body }, fetcher);
+  assert.equal(limited.status, 429);
+  assert.equal(requests.length, 3);
+  assert.ok(requests.every(({ url }) => url.startsWith(`${project}/auth/v1/resend?redirect_to=`)));
+  assert.ok(requests.every(({ init }) => init.method === "POST" && init.headers.apikey === key &&
+    JSON.stringify(JSON.parse(init.body)) === JSON.stringify({ type: "signup", email: body.email })));
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber_auth_rate_limit WHERE action = 'confirmation_resend'").get().count, 1);
+});
+
 test("password recovery changes password and logout revokes the provider session", async t => {
   const { call } = setup(t);
   const operations = [];

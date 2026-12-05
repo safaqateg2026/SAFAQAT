@@ -1,4 +1,4 @@
-const actions = new Set(["challenge_issue", "challenge_verify", "account_recovery", "account_deletion"]);
+const actions = new Set(["challenge_issue", "challenge_verify", "account_recovery", "account_deletion", "confirmation_resend"]);
 
 // subjectDigest must be keyed and derived server-side from the rate-limit
 // subject. Never pass through a digest chosen by the client.

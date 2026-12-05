@@ -288,6 +288,23 @@ export async function handleSupabaseEmailPasswordAuth(request, env, {
     } catch { return json(503, { error: "signup_unavailable" }); }
   }
 
+  if (path === `${api}/resend-confirmation`) {
+    if (!registrationEnabled(env)) return json(503, { error: "registration_unavailable" });
+    const input = await readBody(request);
+    if (!exactFields(input, ["email"])) return json(400, { error: "invalid_request" });
+    const email = emailValue(input.email);
+    if (!email) return json(202, { state: "confirmation_if_eligible" });
+    if (!await authAttempt(env, request, "confirmation_resend", email, now, 3)) return json(429, { error: "try_later" });
+    try {
+      const redirect = new URL("/auth/confirm", env.APP_ORIGIN).href;
+      const result = await supabaseRequest(env, `/auth/v1/resend?redirect_to=${encodeURIComponent(redirect)}`, {
+        method: "POST", body: { type: "signup", email }, fetcher,
+      });
+      if ([200, 204, 400, 404, 422].includes(result.status)) return json(202, { state: "confirmation_if_eligible" });
+      return json(result.status === 429 ? 429 : 503, { error: result.status === 429 ? "try_later" : "resend_unavailable" });
+    } catch { return json(503, { error: "resend_unavailable" }); }
+  }
+
   if (path === `${api}/login`) {
     const input = await readBody(request);
     if (!exactFields(input, ["email", "password"])) return json(400, { error: "invalid_request" });
