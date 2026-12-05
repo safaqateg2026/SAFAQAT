@@ -148,6 +148,49 @@ test("password recovery changes password and logout revokes the provider session
   assert.deepEqual(operations.at(-1), [`${project}/auth/v1/logout`, "POST"]);
 });
 
+test("account deletion requires an available server key, password reauthentication, and the same identity", async t => {
+  const { env, call, sql } = setup(t);
+  const sessionCookie = cookie(await call("/api/auth/supabase/session", {
+    method: "POST", body: { access_token: "access", refresh_token: "refresh" },
+  }, async () => userResponse()));
+  let providerCalls = 0;
+  const unavailable = await call("/api/auth/supabase/delete", {
+    method: "POST", cookie: sessionCookie, body: { password: "demo-password-123" },
+  }, async () => { providerCalls += 1; throw new Error("unexpected request"); });
+  assert.equal(unavailable.status, 503);
+  assert.equal((await unavailable.json()).error, "account_deletion_not_configured");
+  assert.equal(providerCalls, 0);
+
+  env.SUPABASE_SECRET_KEY = `sb_secret_${"s".repeat(32)}`;
+  await sql.prepare(`INSERT INTO subscriber_supabase_policy_acceptance
+    (id, supabase_user_id, terms_version, privacy_version, age_eligible, accepted_at)
+    VALUES ('test-consent', ?1, 'terms-v1', 'privacy-v1', 1, 1)`).run(userId);
+  let adminDeleteCount = 0;
+  const deleted = await call("/api/auth/supabase/delete", {
+    method: "POST", cookie: sessionCookie, body: { password: "demo-password-123" },
+  }, async (url, init) => {
+    providerCalls += 1;
+    if (url.endsWith("/auth/v1/user")) return userResponse();
+    if (url.endsWith("/auth/v1/token?grant_type=password")) {
+      assert.equal(JSON.parse(init.body).password, "demo-password-123");
+      return Response.json({ access_token: "reauthenticated-access" });
+    }
+    if (url.endsWith("/auth/v1/admin/users/" + userId)) {
+      adminDeleteCount += 1;
+      assert.equal(init.method, "DELETE");
+      assert.equal(init.headers.apikey, env.SUPABASE_SECRET_KEY);
+      assert.equal(init.headers.Authorization, `Bearer ${env.SUPABASE_SECRET_KEY}`);
+      return new Response(null, { status: 204 });
+    }
+    throw new Error("unexpected auth request");
+  });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { state: "account_deleted" });
+  assert.equal(adminDeleteCount, 1);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM subscriber_supabase_policy_acceptance WHERE supabase_user_id = ?").get(userId).count, 0);
+  assert.match(deleted.headers.get("Set-Cookie"), /Max-Age=0/);
+});
+
 test("registration rejects disabled and wrong-origin attempts", async t => {
   const { env, call } = setup(t);
   env.SUPABASE_EMAIL_REGISTRATION_ENABLED = "false";

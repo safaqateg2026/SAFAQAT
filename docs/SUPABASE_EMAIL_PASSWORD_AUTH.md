@@ -14,6 +14,8 @@
 
 Use only the Supabase DEMO project `https://yeahyeyvzohofocpberr.supabase.co` and Pages origin `https://safaqat-testing.pages.dev`. Worker variables `SUPABASE_EMAIL_AUTH_ENABLED` and `SUPABASE_EMAIL_REGISTRATION_ENABLED` control the DEMO route. The project must have Email provider/password sign-in and email confirmations enabled in Supabase Auth. Configure the Auth Site URL as `https://safaqat-testing.pages.dev` and add these exact allowed redirect URLs:
 
+Account deletion reauthenticates the current subscriber password, then calls Supabase Auth's admin delete endpoint from the Worker. It requires the encrypted Pages secret `SUPABASE_SECRET_KEY`, containing a Supabase `sb_secret_...` key; never expose it to the browser or repository. Configure it only in the `safaqat-testing` Pages project. The handler removes the matching consent-version record after Auth deletion and clears the browser session. Existing marketplace membership/business records are retained for their applicable retention rules.
+
 - `https://safaqat-testing.pages.dev/auth/confirm`
 - `https://safaqat-testing.pages.dev/auth/reset`
 

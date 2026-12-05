@@ -377,7 +377,46 @@ export async function handleSupabaseEmailPasswordAuth(request, env, {
     return new Response(null, { status: 204, headers: { "Cache-Control": "private, no-store", "Set-Cookie": clearCookie() } });
   }
 
-  if (path === `${api}/delete`) return json(503, { error: "account_deletion_not_configured" });
+  if (path === `${api}/delete`) {
+    const session = await readSession(request, env);
+    if (!session) return json(401, { error: "authentication_required" }, [clearCookie()]);
+    const input = await readBody(request);
+    if (!exactFields(input, ["password"]) || !validPassword(input.password)) return json(400, { error: "invalid_request" });
+    const secret = env.SUPABASE_SECRET_KEY;
+    if (typeof secret !== "string" || !/^sb_secret_[A-Za-z0-9_-]{16,}$/.test(secret)) {
+      return json(503, { error: "account_deletion_not_configured" });
+    }
+    try {
+      const current = await verifiedUser(env, session.access_token, fetcher);
+      if (!current || !await authAttempt(env, request, "account_deletion", current.email, now, 3)) {
+        return json(current ? 429 : 401, { error: current ? "try_later" : "authentication_required" }, current ? [] : [clearCookie()]);
+      }
+      const reauth = await supabaseRequest(env, "/auth/v1/token?grant_type=password", {
+        method: "POST", body: { email: current.email, password: input.password }, fetcher,
+      });
+      if (!reauth.ok) return json([400, 401, 422].includes(reauth.status) ? 401 : 503, { error: "reauthentication_failed" });
+      const verified = await consumeResult(reauth);
+      const identity = await verifiedUser(env, verified?.access_token, fetcher);
+      if (!identity || identity.id !== current.id || identity.email !== current.email) return json(401, { error: "reauthentication_failed" });
+
+      const deleted = await fetcher(`${env.SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(current.id)}`, {
+        method: "DELETE", headers: { apikey: secret, Authorization: `Bearer ${secret}` }, redirect: "error",
+      });
+      if (![200, 204].includes(deleted.status)) {
+        await consumeResult(deleted);
+        return json(503, { error: "account_deletion_failed" });
+      }
+      try {
+        await env.DB.prepare("DELETE FROM subscriber_supabase_policy_acceptance WHERE supabase_user_id = ?1").bind(current.id).run();
+        return json(200, { state: "account_deleted" }, [clearCookie()]);
+      } catch {
+        console.warn("safaqat_auth_deletion_consent_cleanup_failed", { userId: current.id });
+        return json(202, { state: "account_deleted_cleanup_pending" }, [clearCookie()]);
+      }
+    } catch {
+      return json(503, { error: "account_deletion_failed" });
+    }
+  }
 
   return json(404, { error: "not_found" });
 }
