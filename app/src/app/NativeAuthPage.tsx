@@ -13,6 +13,7 @@ export default function NativeAuthPage({ action }: { action?: "confirm" | "reset
   const [mode, setMode] = useState<NativeAuthMode>("register");
   const [returnTo, setReturnTo] = useState("/marketplace/");
   const [purpose, setPurpose] = useState("");
+  const [pendingVerification, setPendingVerification] = useState<{ tokenHash: string; type: string } | null>(null);
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -66,23 +67,36 @@ export default function NativeAuthPage({ action }: { action?: "confirm" | "reset
         setMessage(language === "ar" ? "هذا الرابط غير صالح أو انتهت صلاحيته." : "This link is invalid or has expired.");
         return;
       }
-      setWorking(true);
-      void fetch("/api/auth/supabase/verify", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token_hash: tokenHash, type: flowType }) })
-        .then(async response => {
-          if (!response.ok) throw new Error("verification_failed");
-          if (flowType === "recovery" && action === "reset") {
-            setPurpose("password_reset");
-            setMessage(language === "ar" ? "أنشئ كلمة مرور جديدة." : "Choose a new password.");
-          } else setMessage(language === "ar" ? "تم تأكيد البريد وتفعيل الحساب. يمكنك تسجيل الدخول." : "Email confirmed. Your account is active; you can sign in.");
-        })
-        .catch(() => setMessage(language === "ar" ? "الرابط غير صالح أو انتهت صلاحيته." : "The link is invalid or has expired."))
-        .finally(() => setWorking(false));
+      setPendingVerification({ tokenHash, type: flowType });
+      setPurpose("confirm_link");
       return;
     }
     if (action && (fragment.has("error") || paramsToken.has("error"))) setMessage(language === "ar" ? "الرابط غير صالح أو انتهت صلاحيته." : "The link is invalid or has expired.");
   // The fragment is intentionally read once, then removed from browser history.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [action]);
+
+  async function verifyEmailLink() {
+    if (!pendingVerification || working) return;
+    setWorking(true);
+    try {
+      const response = await fetch("/api/auth/supabase/verify", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token_hash: pendingVerification.tokenHash, type: pendingVerification.type }),
+      });
+      if (!response.ok) throw new Error("verification_failed");
+      setPendingVerification(null);
+      if (pendingVerification.type === "recovery") {
+        setPurpose("password_reset");
+        setMessage(language === "ar" ? "أنشئ كلمة مرور جديدة." : "Choose a new password.");
+      } else {
+        setPurpose("confirmed");
+        setMessage(language === "ar" ? "تم تأكيد البريد وتفعيل الحساب." : "Email confirmed. Your account is active.");
+      }
+    } catch {
+      setMessage(language === "ar" ? "الرابط غير صالح أو انتهت صلاحيته." : "The link is invalid or has expired.");
+    } finally { setWorking(false); }
+  }
 
   async function submitAction(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -109,6 +123,7 @@ export default function NativeAuthPage({ action }: { action?: "confirm" | "reset
     {action === undefined ? <NativeAuthPanel key={mode} language={language} role={role} mode={mode} returnTo={returnTo} /> : <section className="safaqat-native-auth safaqat-native-action">
       <h1>{action === "confirm" ? (ar ? "تأكيد البريد الإلكتروني" : "Confirm your email") : action === "reset" ? (ar ? "تحديث كلمة المرور" : "Update password") : (ar ? "حذف الحساب" : "Delete account")}</h1>
       <p aria-live="polite" role="status">{working ? (ar ? "جارٍ التحقق…" : "Checking…") : message}</p>
+      {purpose === "confirm_link" && <button type="button" className="safaqat-native-auth-submit" disabled={working} onClick={() => void verifyEmailLink()}>{ar ? "تأكيد ومتابعة" : "Confirm and continue"}</button>}
       {(action === "reset" && purpose === "password_reset") && <form className="safaqat-native-auth-form" onSubmit={event => void submitAction(event)}>
         <label>{ar ? "كلمة المرور الجديدة" : "New password"}<input name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required /></label>
         <label>{ar ? "تأكيد كلمة المرور" : "Confirm password"}<input name="confirmPassword" type="password" autoComplete="new-password" minLength={8} maxLength={128} required /></label>

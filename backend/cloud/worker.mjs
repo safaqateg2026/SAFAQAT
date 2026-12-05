@@ -1,6 +1,7 @@
 import { createAccountApi } from "../accountApi.mjs";
 import { createDeliveryApi } from "../deliveryApi.mjs";
 import { handleSupabaseEmailPasswordAuth, resolveSupabaseActor } from "../supabaseEmailPasswordAuth.mjs";
+import { handleSupabaseEmailHook } from "../supabaseEmailHook.mjs";
 import { handleGmailSmtpOwnerTest } from "../gmailSmtpOwnerTest.mjs";
 import { handleOwnerAuthentication } from "../ownerAuthentication.mjs";
 import { handleOwnerAdministration } from "../ownerAdministrationApi.mjs";
@@ -34,6 +35,10 @@ export default {
           url.protocol !== "https:" ||
           url.origin !== env.APP_ORIGIN) {
         return json(403, { error: "origin_denied" });
+      }
+
+      if (url.pathname === "/api/auth/supabase/email-hook") {
+        return await handleSupabaseEmailHook(request, env);
       }
 
       const origin = request.headers.get("Origin");

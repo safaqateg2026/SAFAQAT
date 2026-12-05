@@ -16,6 +16,8 @@ Use only the Supabase DEMO project `https://yeahyeyvzohofocpberr.supabase.co` an
 
 Account deletion reauthenticates the current subscriber password, then calls Supabase Auth's admin delete endpoint from the Worker. It requires the encrypted Pages secret `SUPABASE_SECRET_KEY`, containing a Supabase `sb_secret_...` key; never expose it to the browser or repository. Configure it only in the `safaqat-testing` Pages project. The handler removes the matching consent-version record after Auth deletion and clears the browser session. Existing marketplace membership/business records are retained for their applicable retention rules.
 
+Supabase Auth confirmation and recovery messages use the `SUPABASE_EMAIL_HOOK_SECRET`-signed send-email hook at `/api/auth/supabase/email-hook`. The Worker validates Standard Webhooks signatures and sends the message through the existing encrypted Gmail SMTP binding; it never logs recipients, tokens, or message bodies. Confirmation and recovery emails link to app pages carrying a token hash. Those pages require the user to press the confirmation button before exchanging the single-use hash, so link scanners cannot consume the link with a GET. Auth email link expiry is 3600 seconds; the project send limit is 30 messages/hour and the application retains tighter per-email/IP limits on its own signup and recovery endpoints.
+
 - `https://safaqat-testing.pages.dev/auth/confirm`
 - `https://safaqat-testing.pages.dev/auth/reset`
 
